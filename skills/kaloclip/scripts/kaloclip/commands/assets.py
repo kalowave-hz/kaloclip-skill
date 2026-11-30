@@ -303,8 +303,8 @@ COMMANDS = [
         examples=["clip options", "clip options --language en"],
     ),
     Command(
-        path="credit",
-        summary="Remaining credits of the account this key belongs to (free)",
+        path="credit balance",
+        summary="Remaining credits of the account this key belongs to (free; `clip credit` works too)",
         handler=credit,
         examples=["clip credit"],
     ),

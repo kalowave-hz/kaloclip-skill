@@ -42,6 +42,10 @@ COMMAND_TABLE = [
     ("clip remake preview", "credits a remake of a reference video would cost (free)"),
     ("clip remake create", "[credits] product video following a reference video (≤30s); --video or --video-asset"),
     ("clip job <job_id>", "any job's state and output; --wait"),
+    ("clip job list", "the account's jobs, newest first, with quoted credits; --type --page (free)"),
+    ("clip job key <idempotency_key>", "which job a submit key produced, within its 5-minute window (free)"),
+    ("clip credit job <job_id>", "what a job really cost: quote, debits, refunds (free)"),
+    ("clip credit ledger --from <day>", "credit debits/refunds in a UTC window ≤31 days (free)"),
     ("clip tiktok auth", "link a TikTok creator account — URL for the user (free)"),
     ("clip tiktok accounts", "linked TikTok accounts; link_id is --account (free)"),
     ("clip tiktok products", "TikTok Shop products to attach; --account (free)"),
@@ -51,7 +55,7 @@ COMMAND_TABLE = [
     ("clip tiktok records", "publish history with sales; --asset --status"),
     ("clip tiktok confirm <record_id>", "[public] post despite pre-check issues"),
     ("clip tiktok cancel <record_id>", "cancel a scheduled publish"),
-    ("clip config", "show/set key (shared with kalo) and endpoint"),
+    ("clip config", "show/set key (shared with kalo), endpoint and its environment"),
     ("clip update", "check GitHub for a newer clip / skill version (sync, free)"),
 ]
 

@@ -420,8 +420,8 @@ COMMANDS = [
         examples=["clip analysis get 123458 --wait"],
     ),
     Command(
-        path="job",
-        summary="State and output of any clip job by id",
+        path="job get",
+        summary="State and output of any clip job by id (`clip job <job_id>` works too)",
         handler=job,
         flags=common.wait_flags(),
         positional="job_id",
