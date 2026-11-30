@@ -24,6 +24,7 @@ COMMAND_TABLE = [
     ("clip credit", "remaining credits (free)"),
     ("clip product resolve <link>", "product link → title, categories, selling points, image assets (free)"),
     ("clip asset list", "assets already in the account, e.g. past videos: --type VID --source AI (free)"),
+    ("clip asset upload-video <file>", "local mp4/mov/avi → video asset id for remake / TikTok publish, ≤100MB (free)"),
     ("clip image upload <file...>", "local images → asset ids, 1-6, ≤5MB each (free)"),
     ("clip image import <url...>", "public image URLs → asset ids (free)"),
     ("clip character list", "characters (digital avatars) to appear in videos; create / get / voice (free)"),
@@ -51,6 +52,7 @@ COMMAND_TABLE = [
     ("clip tiktok confirm <record_id>", "[public] post despite pre-check issues"),
     ("clip tiktok cancel <record_id>", "cancel a scheduled publish"),
     ("clip config", "show/set key (shared with kalo) and endpoint"),
+    ("clip update", "check GitHub for a newer clip / skill version (sync, free)"),
 ]
 
 CONVENTIONS = [

@@ -525,3 +525,28 @@ def test_source_type_follows_the_host(capsys, env, monkeypatch):
     run(capsys, "credit")
     _, _, _, headers, _ = env.requests[0]
     assert headers["source-type"] == "KALOS"
+
+
+def test_asset_upload_video_is_multipart(capsys, env, tmp_path):
+    vid = tmp_path / "ref.mp4"
+    vid.write_bytes(b"fake mp4")
+    env.responses["/user-assets/upload-video"] = ok({
+        "assetId": 829010, "videoUrl": "https://r/v.mp4", "fileName": "v.mp4", "fileSize": 8,
+        "duration": 3, "coverImageUrl": None,
+    })
+    code, out = run(capsys, "asset", "upload-video", str(vid))
+    assert code == 0
+    assert "829010" in out and "--video-asset 829010" in out
+    _, _, _, headers, body = env.requests[0]
+    assert headers["content-type"].startswith("multipart/form-data; boundary=")
+    assert b'name="video"; filename="ref.mp4"' in body and b"fake mp4" in body
+
+
+def test_asset_upload_video_checks_file_locally(capsys, env, tmp_path):
+    gif = tmp_path / "a.gif"
+    gif.write_bytes(b"GIF")
+    code, out = run(capsys, "asset", "upload-video", str(gif))
+    assert code == 2 and "MP4/MOV/AVI" in out
+    code, out = run(capsys, "asset", "upload-video", str(tmp_path / "missing.mp4"))
+    assert code == 2 and "no such file" in out
+    assert env.requests == []

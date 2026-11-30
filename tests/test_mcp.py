@@ -28,6 +28,7 @@ def test_discovery_and_annotations(env):
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
             assert set(tools) == set(TOOLS)
             assert not any(name.startswith("config_") for name in tools)
+            assert "update" not in tools
             assert tools["options"].annotations.read_only_hint is True
             for name in ("script_create", "video_create", "analysis_create"):
                 assert tools[name].annotations.read_only_hint is False
