@@ -23,11 +23,31 @@ from .config import Config, config_path
 
 REPO = "kalowave-hz/kaloclip-skill"
 TAGS_URL = f"https://api.github.com/repos/{REPO}/tags?per_page=20"
+RAW_VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/main/skills/kaloclip/scripts/kaloclip/__init__.py"
 UPGRADE_CMD = f"npx skills add {REPO}"
+UPGRADE_CMD_GLOBAL = f"npx skills add {REPO} -g"
 DEFAULT_INTERVAL = 3600.0
+SYNC_TIMEOUT = 3.0
 _TAG_RE = re.compile(r"^v?(\d+(?:\.\d+)*)$")
+_VERSION_LINE_RE = re.compile(r"""__version__\s*=\s*["']([^"']+)["']""")
 _ENV_DISABLE = "KALOCLIP_NO_UPDATE_CHECK"
 _ENV_INTERVAL = "KALOCLIP_UPDATE_INTERVAL"
+_GLOBAL_SKILL_DIRS = (".claude", ".cursor", ".agents", ".codex", ".config")
+
+
+def is_global_install(path: Path | None = None) -> bool:
+    """Best-effort check for whether this skill lives in a user-global directory."""
+    resolved = (path or Path(__file__)).resolve()
+    home = Path.home().resolve()
+    try:
+        rel = resolved.relative_to(home)
+    except ValueError:
+        return False
+    return bool(rel.parts) and rel.parts[0] in _GLOBAL_SKILL_DIRS
+
+
+def upgrade_command(path: Path | None = None) -> str:
+    return UPGRADE_CMD_GLOBAL if is_global_install(path) else UPGRADE_CMD
 
 
 def state_path() -> Path:
@@ -75,9 +95,29 @@ def _urlopen_json(url: str, timeout: float):
         return json.loads(resp.read())
 
 
+def _urlopen_text(url: str, timeout: float) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": f"clip/{__version__}"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _fetch_raw_version(timeout: float) -> str | None:
+    """Fallback that bypasses api.github.com's 60 req/hr unauthenticated limit."""
+    match = _VERSION_LINE_RE.search(_urlopen_text(RAW_VERSION_URL, timeout))
+    if not match:
+        return None
+    ver = match.group(1).strip()
+    if not parse_version(ver):
+        return None
+    return ver if ver.startswith("v") else f"v{ver}"
+
+
 def fetch_latest_tag(timeout: float = 5.0) -> str | None:
-    """Newest numeric tag on GitHub, or None if unreachable/private/untagged."""
-    tags = _urlopen_json(TAGS_URL, timeout)
+    """Newest numeric tag on GitHub, falling back to raw __init__.py if the API is rate-limited."""
+    try:
+        tags = _urlopen_json(TAGS_URL, timeout)
+    except Exception:  # noqa: BLE001 - fall back before failing
+        return _fetch_raw_version(timeout)
     if not isinstance(tags, list):
         return None
     best, best_key = None, None
@@ -86,7 +126,7 @@ def fetch_latest_tag(timeout: float = 5.0) -> str | None:
         key = parse_version(name) if name else None
         if key and (best_key is None or key > best_key):
             best, best_key = name, key
-    return best
+    return best or _fetch_raw_version(timeout)
 
 
 def refresh() -> None:
@@ -130,8 +170,67 @@ def _enabled(cfg: Config) -> bool:
     return cfg.update_check
 
 
+def _is_newer(latest: str | None) -> bool:
+    key = parse_version(latest) if isinstance(latest, str) else None
+    cur = parse_version(__version__)
+    return bool(key and cur and key > cur)
+
+
 def notice_line(latest: str) -> str:
-    return f"update[1]: clip {__version__} → {latest} available · {UPGRADE_CMD}"
+    return f"update[1]: clip {__version__} → {latest} available · {upgrade_command()}"
+
+
+def check_now(timeout: float = SYNC_TIMEOUT) -> dict:
+    """Synchronously check GitHub for a newer tag and refresh the local cache.
+
+    Never raises: network/rate-limit failures fall back to any cached newer tag
+    or report `status: "unknown"`.
+    """
+    now = time.time()
+    cmd = upgrade_command()
+    try:
+        latest = fetch_latest_tag(timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 - explicit check still degrades cleanly
+        cached = _read_state().get("latest")
+        if _is_newer(cached):
+            return {
+                "current": __version__,
+                "latest": cached,
+                "update_available": True,
+                "status": "outdated",
+                "cached": True,
+                "upgrade_command": cmd,
+            }
+        return {
+            "current": __version__,
+            "latest": None,
+            "update_available": None,
+            "status": "unknown",
+            "reason": str(exc) or exc.__class__.__name__,
+        }
+
+    updates: dict = {"checked_at": now}
+    if latest:
+        updates["latest"] = latest
+    outdated = _is_newer(latest)
+    if outdated:
+        updates["notified_at"] = now
+    _write_state(updates)
+
+    if outdated:
+        return {
+            "current": __version__,
+            "latest": latest,
+            "update_available": True,
+            "status": "outdated",
+            "upgrade_command": cmd,
+        }
+    return {
+        "current": __version__,
+        "latest": latest or __version__,
+        "update_available": False,
+        "status": "up_to_date",
+    }
 
 
 def check(cfg: Config, stream=None) -> str | None:
@@ -152,8 +251,7 @@ def check(cfg: Config, stream=None) -> str | None:
             _spawn_refresh()
 
         latest = state.get("latest")
-        key = parse_version(latest) if isinstance(latest, str) else None
-        if not key or key <= parse_version(__version__):
+        if not _is_newer(latest):
             return None
         if now - float(state.get("notified_at") or 0) < interval:
             return None

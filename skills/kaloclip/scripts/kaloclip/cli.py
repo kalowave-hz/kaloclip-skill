@@ -46,7 +46,8 @@ def _resolve(argv: list[str]):
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     cfg = config.load()
-    update.check(cfg)  # stderr-only upgrade hint; never raises
+    if not argv or argv[0] != "update":
+        update.check(cfg)  # stderr-only upgrade hint; never raises
 
     if not argv or argv[0] in ("--help", "-h", "help"):
         render.out(reference.home_text(cfg))

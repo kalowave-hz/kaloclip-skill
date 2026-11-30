@@ -1,9 +1,9 @@
-"""`clip config` — show/save credentials and the endpoint."""
+"""`clip config` and `clip update` — local configuration and version check."""
 
 from __future__ import annotations
 
 from .. import config as config_mod
-from .. import onboarding, render
+from .. import onboarding, render, update
 from ..core import Command, Flag
 from ..errors import UsageError
 
@@ -51,6 +51,21 @@ def config_set(cfg, opts, args):
     return 0
 
 
+def check_update(cfg, opts, args):
+    info = update.check_now()
+    if opts.get("json"):
+        render.emit_json(info)
+        return 0
+    render.emit_detail("update", info)
+    if info.get("update_available"):
+        cmd = info["upgrade_command"]
+        scope_note = "omit -g for a project-local install" if cmd.endswith(" -g") else "add -g for a global install"
+        render.emit_help([f"Upgrade with: {cmd} ({scope_note})"])
+    elif info.get("status") == "unknown":
+        render.emit_help(["Could not reach GitHub to check for updates; try again later or run `npx skills check`"])
+    return 0
+
+
 COMMANDS = [
     Command(
         path="config show",
@@ -69,5 +84,11 @@ COMMANDS = [
                  metavar="on|off"),
         ],
         examples=["clip config set --key <token>", "clip config set --base-url staging"],
+    ),
+    Command(
+        path="update",
+        summary="Check GitHub for a newer clip / skill version (sync, free)",
+        handler=check_update,
+        examples=["clip update", "clip update --json"],
     ),
 ]

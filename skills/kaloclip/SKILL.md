@@ -46,7 +46,7 @@ and don't retry. Walk the user through these steps and wait:
 
    | call | credits |
    |---|---|
-   | `options`, `credit`, `product resolve`, `image upload/import`, `video preview`, `remake options/preview`, `character …`, `voice list`, `tiktok …`, any `get` / `job` | free |
+   | `options`, `credit`, `product resolve`, `image upload/import`, `asset upload-video`, `video preview`, `remake options/preview`, `character …`, `voice list`, `tiktok …`, any `get` / `job` | free |
    | `script create` | 2 |
    | `video create` | the `credits` of the chosen `clip options` row (prices change — never quote one from memory) |
    | `remake create` | reference seconds × model — `clip remake preview` gives the exact number |
@@ -63,6 +63,7 @@ and don't retry. Walk the user through these steps and wait:
 | `clip credit` | remaining credits |
 | `clip asset list` | assets already in the account; `--type IMG\|VID\|AUD --source USER\|AI --state COMPLETED --page N` |
 | `clip product resolve <link>` | product link → title, categories, selling points, image assets |
+| `clip asset upload-video <file>` | a local mp4/mov/avi (≤100MB, ≤120s) → video asset id for `remake create --video-asset` or `tiktok publish --asset` |
 | `clip image upload <file...>` | 1–6 local images (JPEG/PNG/GIF/WebP, ≤5MB) → asset ids |
 | `clip image import <url...>` | 1–6 public https image URLs → asset ids |
 | `clip character list` | characters (digital avatars) of the account; `--category MODEL\|ANIMAL --name` |
@@ -93,6 +94,17 @@ and don't retry. Walk the user through these steps and wait:
 | `clip tiktok confirm <record_id>` | `[public]` post a publish held by pre-check issues |
 | `clip tiktok cancel <record_id>` | cancel a scheduled publish |
 | `clip config` | show/set key (shared with kalo) and endpoint (`--base-url staging`) |
+| `clip update` | check GitHub for a newer clip / skill version (sync, free) |
+
+## Version & updates
+
+- **Before saying something is unsupported**: if the user asks for a Kaloclip capability not covered
+  by the commands above, run `clip update` once before replying that it isn't supported. When
+  `update_available` is `true`, tell them their local copy (`current`) is behind `latest`, the newer
+  version may already support it, and share `upgrade_command`. Don't run `clip update` when the
+  existing commands can already proceed.
+- **Relay update notices**: whenever any `clip` command prints an `update[1]: …` line on stderr,
+  briefly mention the new version and upgrade command to the user instead of ignoring it.
 
 ## Video scripts come from Kaloclip
 
@@ -171,8 +183,9 @@ pass the takeaways to `script create` instead.
 
 1. `clip remake options --duration <reference seconds>` — take `--model` and `--resolution` from it only.
 2. `clip remake create --video <tiktok|kalodata|youtube url> --product-link <link> --model <M>` (or
-   `--video-asset <id>` for a video already in the account; `--image/--title/--product-id` instead of
-   `--product-link`) → a dry run with the exact credits (reference seconds × model). The reference
+   `--video-asset <id>` for a video already in the account; upload a local file with
+   `clip asset upload-video ref.mp4` first; `--image/--title/--product-id` instead of `--product-link`)
+   → a dry run with the exact credits (reference seconds × model). The reference
    must be ≤30s (`VIDEO_REMAKE_DURATION_EXCEEDED` otherwise); Instagram is not supported.
 3. Rerun with `--yes --idempotency-key <key> --wait` under the same "Spending credits" rules. Fetching
    an external reference can take up to 2 minutes; `VIDEO_NOT_FOUND` means it wasn't ready — nothing

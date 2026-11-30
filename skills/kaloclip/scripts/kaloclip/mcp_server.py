@@ -13,12 +13,16 @@ from . import __version__, config, render
 from .commands import COMMANDS
 from .errors import ClipError, UsageError
 
-# Configuration is controlled by the operator, never by model-supplied arguments.
-TOOLS = {c.path.replace(" ", "_"): c for c in COMMANDS if not c.path.startswith("config ")}
+# Local-only maintenance commands are controlled by the operator, never exposed as MCP tools.
+TOOLS = {
+    c.path.replace(" ", "_"): c
+    for c in COMMANDS
+    if not c.path.startswith("config ") and c.path != "update"
+}
 # Terminal presentation only; MCP always returns the CLI's raw JSON data.
 PRESENTATION_FLAGS = {"json"}
 # Free, but they change the account: new image assets, a new character, a character's voice.
-_CREATES_ASSETS = {"image upload", "image import", "character create", "character voice",
+_CREATES_ASSETS = {"image upload", "image import", "asset upload-video", "character create", "character voice",
                    "tiktok auth", "tiktok cancel"}
 # Free, but they post publicly on the user's TikTok account.
 _PUBLISHES = {"tiktok publish", "tiktok confirm"}

@@ -51,6 +51,7 @@ Output is token-efficient TOON; add `--json` for raw JSON. Exit codes: `0` succe
 | `clip credit` | Credit balance |
 | `clip product resolve <link>` | TikTok Shop / Kalodata / Amazon link → title, categories, selling points, image assets |
 | `clip asset list` | Assets already in the account (images, past generated videos, uploaded audio), paged |
+| `clip asset upload-video <file>` | Local mp4/mov/avi → video asset id for `remake create --video-asset` / `tiktok publish --asset` |
 | `clip image upload <file...>` / `clip image import <url...>` | Images → asset ids (`--image ASSET_ID=URL`) |
 | `clip script create` / `get` / `candidates` | Draft a script (2 credits); read drafts and web rewrite candidates |
 | `clip video preview` / `create` / `get` | Estimate, make and fetch videos |
@@ -60,6 +61,7 @@ Output is token-efficient TOON; add `--json` for raw JSON. Exit codes: `0` succe
 | `clip tiktok auth` / `accounts` / `products` / `music` | Link a TikTok creator account; pick a product and music |
 | `clip tiktok publish` / `status` / `records` / `confirm` / `cancel` | Post a video asset to TikTok with a product attached (free; dry run unless `--yes`) |
 | `clip config [set]` | Show or save the key (shared with `kalo`) and endpoint |
+| `clip update` | Check GitHub for a newer clip / skill version (sync, free) |
 
 ## Local MCP server
 

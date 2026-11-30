@@ -11,6 +11,8 @@ from . import common
 
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".gif", ".webp")
+VIDEO_MAX_BYTES = 100 * 1024 * 1024
+VIDEO_TYPES = (".mp4", ".mov", ".avi")
 
 
 _RATIO_LABELS = {v: k for k, v in common.RATIOS.items() if ":" in k}
@@ -152,6 +154,33 @@ def import_(cfg, opts, args):
     return _emit_assets(data, opts)
 
 
+def upload_video(cfg, opts, args):
+    p = Path(args[0]).expanduser()
+    if not p.is_file():
+        raise UsageError(f"no such file: {args[0]}")
+    if p.suffix.lower() not in VIDEO_TYPES:
+        raise UsageError(f"{args[0]}: only MP4/MOV/AVI videos are accepted")
+    if p.stat().st_size > VIDEO_MAX_BYTES:
+        raise UsageError(f"{args[0]} is {p.stat().st_size // (1024 * 1024)} MB; the limit is 100 MB per video")
+    data = api.request(cfg, "POST", "/user-assets/upload-video", files=[("video", p)]) or {}
+    if opts.get("json"):
+        render.emit_json(data)
+        return 0
+    asset = data.get("assetId")
+    render.emit_detail("video", common.compact({
+        "asset_id": asset,
+        "duration": data.get("duration"),
+        "file_size": data.get("fileSize"),
+        "video_url": data.get("videoUrl"),
+        "cover": data.get("coverImageUrl"),
+    }))
+    render.emit_help([
+        f"Remake with it: `clip remake preview --video-asset {asset} --model <MODEL>`, then `clip remake create`",
+        f"Publish it: `clip tiktok publish --asset {asset} ...`",
+    ])
+    return 0
+
+
 ASSET_TYPES = ("IMG", "VID", "AUD")
 ASSET_SOURCES = ("USER", "AI", "EXT", "PARTNER")
 AI_STATES = ("QUEUED", "PREPARED", "PROCESSING", "PROCESSED", "ENHANCED", "COMPLETED", "FAILED")
@@ -256,6 +285,15 @@ COMMANDS = [
             "clip asset list --type VID --source AI --state COMPLETED",
             "clip asset list --type IMG --page 2",
         ],
+    ),
+    Command(
+        path="asset upload-video",
+        summary="Upload a local MP4/MOV/AVI video (≤100MB, ≤120s) as a video asset (free)",
+        handler=upload_video,
+        positional="file",
+        pos_min=1,
+        pos_max=1,
+        examples=["clip asset upload-video ref.mp4"],
     ),
     Command(
         path="options",
