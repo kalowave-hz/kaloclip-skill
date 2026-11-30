@@ -27,6 +27,7 @@ import uuid
 from pathlib import Path
 
 from . import __version__
+from . import config
 from .config import Config
 from .errors import ClipError
 from .onboarding import NO_KEY_MESSAGE, SETUP_LINES
@@ -144,7 +145,16 @@ _PUBLISH_HINTS = {
 }
 
 
-def _translate(status: int, body: dict) -> ClipError:
+def env_hint(cfg: Config | None) -> str:
+    """One line naming the gateway and account a failed lookup ran against."""
+    if cfg is None:
+        return ""
+    key = f"…{cfg.api_key[-4:]}" if cfg.api_key and len(cfg.api_key) > 4 else "set" if cfg.api_key else "missing"
+    return (f"Looked up on {config.environment(cfg.base_url)} ({cfg.base_url}) with key {key}: ids from another "
+            f"environment or account are invisible here — check `clip config`, or set KALOCLIP_BASE_URL")
+
+
+def _translate(status: int, body: dict, cfg: Config | None = None) -> ClipError:
     # the gateway answers some rejections (path not forwarded) with an empty body
     code = str(body.get("code") or _STATUS_CODES.get(status) or f"HTTP_{status}")
     message = str(body.get("message") or "").strip()
@@ -206,10 +216,14 @@ def _translate(status: int, body: dict) -> ClipError:
     if code in _CONFLICT_HINTS:
         return ClipError(text, kind="parameter", help_lines=[_CONFLICT_HINTS[code]])
     if code == "RESOURCE_NOT_FOUND":
-        return ClipError(text, kind="parameter", help_lines=[
+        lines = [
             "Check the id: jobs, assets, TikTok accounts and publish records are only visible to the account "
             "that owns them, and script analysis results expire 30 days after creation — don't keep polling",
-        ])
+        ]
+        hint = env_hint(cfg)
+        if hint:
+            lines.append(hint)
+        return ClipError(text, kind="parameter", help_lines=lines)
     if code == "UPSTREAM_UNAVAILABLE" or status >= 500:
         return ClipError(text, kind="network", help_lines=["Kaloclip is temporarily unavailable; retry shortly"])
     return ClipError(text)
@@ -262,7 +276,7 @@ def request(
                 parsed = parsed or {}
             elif status >= 500 and parsed.get("code") == "UPSTREAM_UNAVAILABLE":
                 raise _Retryable(f"HTTP {status} UPSTREAM_UNAVAILABLE")
-            raise _translate(status, parsed)
+            raise _translate(status, parsed, cfg)
         except _Retryable as e:
             last = str(e)
             if attempt < retries - 1:

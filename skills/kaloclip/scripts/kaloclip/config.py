@@ -16,6 +16,27 @@ import tomllib
 DEFAULT_BASE_URL = "https://www.kalodata.com/openapi/v1/clip"
 STAGING_BASE_URL = "https://staging.kalodata.com/openapi/v1/clip"
 
+
+
+def environment(base_url: str) -> str:
+    """Human label for the gateway a base_url points at: production / staging / custom."""
+    url = (base_url or "").rstrip("/")
+    if url == DEFAULT_BASE_URL:
+        return "production"
+    if url == STAGING_BASE_URL:
+        return "staging"
+    return "custom"
+
+
+def base_url_source() -> str:
+    """Where the effective base_url came from: env, config file or default."""
+    if os.environ.get("KALOCLIP_BASE_URL"):
+        return "env KALOCLIP_BASE_URL"
+    if _read_file().get("clip_base_url"):
+        return "config file"
+    return "default"
+
+
 # field -> (env var, key in config.toml)
 SOURCES = {
     "api_key": ("KALODATA_API_KEY", "api_key"),

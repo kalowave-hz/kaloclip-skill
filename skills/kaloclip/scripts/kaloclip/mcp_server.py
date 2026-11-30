@@ -14,8 +14,10 @@ from .commands import COMMANDS
 from .errors import ClipError, UsageError
 
 # Local-only maintenance commands are controlled by the operator, never exposed as MCP tools.
+# Tool names predate the `credit` / `job` subcommands; keep them stable for existing MCP clients.
+_TOOL_NAMES = {"credit balance": "credit", "job get": "job"}
 TOOLS = {
-    c.path.replace(" ", "_"): c
+    _TOOL_NAMES.get(c.path, c.path.replace(" ", "_")): c
     for c in COMMANDS
     if not c.path.startswith("config ") and c.path != "update"
 }

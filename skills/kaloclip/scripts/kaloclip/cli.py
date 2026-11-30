@@ -33,8 +33,8 @@ def _resolve(argv: list[str]):
     if len(argv) > 1 and argv[1] in group:
         return group[argv[1]], argv[2:]
     default = DEFAULT_SUB.get(head)
-    if default and (len(argv) == 1 or argv[1].startswith("-")):
-        # bare noun: `clip config` runs `config show`
+    if default and (len(argv) == 1 or argv[1].startswith("-") or group[default].positional):
+        # bare noun: `clip config` runs `config show`; `clip job 123` runs `job get 123`
         return group[default], argv[1:]
     subs = ", ".join(sorted(group))
     raise UsageError(

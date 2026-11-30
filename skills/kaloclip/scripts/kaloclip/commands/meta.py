@@ -21,6 +21,7 @@ def config_show(cfg, opts, args):
         "file": str(path) + ("" if path.exists() else " (missing)"),
         "api_key": masked + " — shared with `kalo`",
         "base_url": cfg.base_url,
+        "environment": f"{config_mod.environment(cfg.base_url)} (from {config_mod.base_url_source()})",
         "update_check": "on" if cfg.update_check else "off",
     }
     if opts.get("json"):
@@ -69,7 +70,7 @@ def check_update(cfg, opts, args):
 COMMANDS = [
     Command(
         path="config show",
-        summary="Show current credentials (masked) and endpoint",
+        summary="Show current credentials (masked), endpoint and which environment it is",
         handler=config_show,
         examples=["clip config"],
     ),
