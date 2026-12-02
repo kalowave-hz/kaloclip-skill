@@ -94,7 +94,7 @@ and don't retry. Walk the user through these steps and wait:
 | `clip tiktok confirm <record_id>` | `[public]` post a publish held by pre-check issues |
 | `clip tiktok cancel <record_id>` | cancel a scheduled publish |
 | `clip config` | show/set key (shared with kalo) and endpoint (`--base-url staging`) |
-| `clip update` | check GitHub for a newer clip / skill version (sync, free) |
+| `clip update` | check for a newer clip / skill version and what changed; `--skip` mutes that version (sync, free) |
 
 ## Version & updates
 
@@ -103,8 +103,11 @@ and don't retry. Walk the user through these steps and wait:
   `update_available` is `true`, tell them their local copy (`current`) is behind `latest`, the newer
   version may already support it, and share `upgrade_command`. Don't run `clip update` when the
   existing commands can already proceed.
-- **Relay update notices**: whenever any `clip` command prints an `update[1]: …` line on stderr,
-  briefly mention the new version and upgrade command to the user instead of ignoring it.
+- **Offer updates, don't apply them silently**: whenever any `clip` command prints an `update[1]: …`
+  line on stderr, finish the current task, then run `clip update` and tell the user the new version
+  and its `changes` in a few plain sentences, and ask whether to upgrade. If they agree, run
+  `upgrade_command` and confirm it finished. If they decline, run `clip update --skip` so the notice
+  stays quiet until a newer release; don't bring it up again for that version.
 
 ## Video scripts come from Kaloclip
 

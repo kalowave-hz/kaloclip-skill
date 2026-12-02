@@ -52,7 +52,7 @@ COMMAND_TABLE = [
     ("clip tiktok confirm <record_id>", "[public] post despite pre-check issues"),
     ("clip tiktok cancel <record_id>", "cancel a scheduled publish"),
     ("clip config", "show/set key (shared with kalo) and endpoint"),
-    ("clip update", "check GitHub for a newer clip / skill version (sync, free)"),
+    ("clip update", "check for a newer clip / skill version and what changed; --skip mutes it (sync, free)"),
 ]
 
 CONVENTIONS = [

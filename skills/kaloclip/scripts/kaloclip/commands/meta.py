@@ -53,14 +53,28 @@ def config_set(cfg, opts, args):
 
 def check_update(cfg, opts, args):
     info = update.check_now()
+    if opts.get("skip"):
+        if not info.get("update_available"):
+            raise UsageError("no newer version to skip", ["run `clip update` to see the current status"])
+        update.skip(info["latest"])
+        info["skipped"] = True
     if opts.get("json"):
         render.emit_json(info)
         return 0
+    changes = info.pop("changes", None)
     render.emit_detail("update", info)
-    if info.get("update_available"):
+    if changes:
+        render.out(f"changes[{len(changes)}]:")
+        for line in changes:
+            render.out(f"  {line}")
+    if info.get("skipped"):
+        render.emit_help([f"Notice for {info['latest']} is muted; a newer release will notify again. "
+                          f"Upgrade any time with: {info['upgrade_command']}"])
+    elif info.get("update_available"):
         cmd = info["upgrade_command"]
         scope_note = "omit -g for a project-local install" if cmd.endswith(" -g") else "add -g for a global install"
-        render.emit_help([f"Upgrade with: {cmd} ({scope_note})"])
+        render.emit_help([f"Upgrade with: {cmd} ({scope_note})",
+                          "Ask the user first; if they decline, run `clip update --skip`"])
     elif info.get("status") == "unknown":
         render.emit_help(["Could not reach GitHub to check for updates; try again later or run `npx skills check`"])
     return 0
@@ -89,6 +103,9 @@ COMMANDS = [
         path="update",
         summary="Check GitHub for a newer clip / skill version (sync, free)",
         handler=check_update,
-        examples=["clip update", "clip update --json"],
+        flags=[
+            Flag("--skip", "mute the upgrade notice for the current latest version", kind="flag", default=False),
+        ],
+        examples=["clip update", "clip update --json", "clip update --skip"],
     ),
 ]

@@ -24,11 +24,13 @@ from .config import Config, config_path
 REPO = "kalowave-hz/kaloclip-skill"
 TAGS_URL = f"https://api.github.com/repos/{REPO}/tags?per_page=20"
 RAW_VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/main/skills/kaloclip/scripts/kaloclip/__init__.py"
+CHANGELOG_URL = f"https://raw.githubusercontent.com/{REPO}/main/CHANGELOG.md"
 UPGRADE_CMD = f"npx skills add {REPO}"
 UPGRADE_CMD_GLOBAL = f"npx skills add {REPO} -g"
 DEFAULT_INTERVAL = 3600.0
 SYNC_TIMEOUT = 3.0
 _TAG_RE = re.compile(r"^v?(\d+(?:\.\d+)*)$")
+_CHANGELOG_HEADING_RE = re.compile(r"^##\s+\[?v?(\d+(?:\.\d+)*)\]?")
 _VERSION_LINE_RE = re.compile(r"""__version__\s*=\s*["']([^"']+)["']""")
 _ENV_DISABLE = "KALOCLIP_NO_UPDATE_CHECK"
 _ENV_INTERVAL = "KALOCLIP_UPDATE_INTERVAL"
@@ -129,6 +131,57 @@ def fetch_latest_tag(timeout: float = 5.0) -> str | None:
     return best or _fetch_raw_version(timeout)
 
 
+def parse_changelog(text: str) -> dict[tuple[int, ...], list[str]]:
+    """`## 0.5.0` sections of `- ` bullets -> {(0, 5, 0): ["...", ...]}; wrapped lines are joined."""
+    sections: dict[tuple[int, ...], list[str]] = {}
+    notes: list[str] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            m = _CHANGELOG_HEADING_RE.match(line)
+            notes = sections.setdefault(parse_version(m.group(1)), []) if m else None
+        elif notes is None or not line:
+            continue
+        elif line.startswith(("- ", "* ")):
+            notes.append(line[2:].strip())
+        elif notes:
+            notes[-1] += " " + line
+    return sections
+
+
+def changes_between(text: str, current: str, latest: str) -> list[str]:
+    """Bullets for versions in (current, latest], newest first, as `v0.5.0: ...`."""
+    cur, new = parse_version(current), parse_version(latest)
+    if not cur or not new:
+        return []
+    sections = parse_changelog(text)
+    out = []
+    for key in sorted(sections, reverse=True):
+        if cur < key <= new:
+            ver = "v" + ".".join(map(str, key))
+            out.extend(f"{ver}: {note}" for note in sections[key])
+    return out
+
+
+def fetch_changes(current: str, latest: str, timeout: float = SYNC_TIMEOUT) -> list[str] | None:
+    """What changed between the two versions per CHANGELOG.md on main; None if unreachable."""
+    try:
+        return changes_between(_urlopen_text(CHANGELOG_URL, timeout), current, latest)
+    except Exception:  # noqa: BLE001 - release notes are optional
+        return None
+
+
+def skip(version: str) -> None:
+    """Silence the background notice for `version`; a newer release notifies again."""
+    _write_state({"skipped": version})
+
+
+def _is_skipped(state: dict, latest: str) -> bool:
+    skipped = state.get("skipped")
+    key = parse_version(skipped) if isinstance(skipped, str) else None
+    return bool(key and key == parse_version(latest))
+
+
 def refresh() -> None:
     """Child-process entry: hit GitHub and cache the result. Failures stay silent."""
     updates = {"checked_at": time.time()}
@@ -177,7 +230,26 @@ def _is_newer(latest: str | None) -> bool:
 
 
 def notice_line(latest: str) -> str:
-    return f"update[1]: clip {__version__} → {latest} available · {upgrade_command()}"
+    return (f"update[1]: clip {__version__} → {latest} available · {upgrade_command()}"
+            " · `clip update` lists what's new")
+
+
+def _outdated(latest: str, cmd: str, state: dict, cached: bool = False) -> dict:
+    info: dict = {
+        "current": __version__,
+        "latest": latest,
+        "update_available": True,
+        "status": "outdated",
+    }
+    if cached:
+        info["cached"] = True
+    if _is_skipped(state, latest):
+        info["skipped"] = True
+    info["upgrade_command"] = cmd
+    changes = fetch_changes(__version__, latest)
+    if changes:
+        info["changes"] = changes
+    return info
 
 
 def check_now(timeout: float = SYNC_TIMEOUT) -> dict:
@@ -191,16 +263,10 @@ def check_now(timeout: float = SYNC_TIMEOUT) -> dict:
     try:
         latest = fetch_latest_tag(timeout=timeout)
     except Exception as exc:  # noqa: BLE001 - explicit check still degrades cleanly
-        cached = _read_state().get("latest")
+        state = _read_state()
+        cached = state.get("latest")
         if _is_newer(cached):
-            return {
-                "current": __version__,
-                "latest": cached,
-                "update_available": True,
-                "status": "outdated",
-                "cached": True,
-                "upgrade_command": cmd,
-            }
+            return _outdated(cached, cmd, state, cached=True)
         return {
             "current": __version__,
             "latest": None,
@@ -218,13 +284,7 @@ def check_now(timeout: float = SYNC_TIMEOUT) -> dict:
     _write_state(updates)
 
     if outdated:
-        return {
-            "current": __version__,
-            "latest": latest,
-            "update_available": True,
-            "status": "outdated",
-            "upgrade_command": cmd,
-        }
+        return _outdated(latest, cmd, _read_state())
     return {
         "current": __version__,
         "latest": latest or __version__,
@@ -251,7 +311,7 @@ def check(cfg: Config, stream=None) -> str | None:
             _spawn_refresh()
 
         latest = state.get("latest")
-        if not _is_newer(latest):
+        if not _is_newer(latest) or _is_skipped(state, latest):
             return None
         if now - float(state.get("notified_at") or 0) < interval:
             return None
