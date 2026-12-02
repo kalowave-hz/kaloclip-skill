@@ -61,7 +61,7 @@ Output is token-efficient TOON; add `--json` for raw JSON. Exit codes: `0` succe
 | `clip tiktok auth` / `accounts` / `products` / `music` | Link a TikTok creator account; pick a product and music |
 | `clip tiktok publish` / `status` / `records` / `confirm` / `cancel` | Post a video asset to TikTok with a product attached (free; dry run unless `--yes`) |
 | `clip config [set]` | Show or save the key (shared with `kalo`) and endpoint |
-| `clip update` | Check GitHub for a newer clip / skill version (sync, free) |
+| `clip update` | Check for a newer clip / skill version and what changed; `--skip` mutes that version (sync, free) |
 
 ## Local MCP server
 

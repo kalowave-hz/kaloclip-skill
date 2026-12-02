@@ -47,6 +47,7 @@ def test_upgrade_command_detects_global_and_project_paths(monkeypatch, tmp_path)
 def test_clip_update_outdated_toon_and_json(capsys, isolated_cfg, monkeypatch):
     monkeypatch.setattr(update, "__version__", "0.4.1")
     monkeypatch.setattr(update, "fetch_latest_tag", lambda timeout=3.0: "v0.5.0")
+    monkeypatch.setattr(update, "fetch_changes", lambda *a, **k: None)
 
     # Works without an API key and skips the background stderr notice.
     code = main(["update"])
@@ -147,3 +148,83 @@ def test_fetch_latest_tag_falls_back_to_raw_on_api_rate_limit(monkeypatch):
     monkeypatch.setattr(update, "_urlopen_text", lambda url, timeout: '__version__ = "0.5.2"\n')
 
     assert update.fetch_latest_tag() == "v0.5.2"
+
+
+CHANGELOG = """# Changelog
+
+## 0.6.0
+
+- Adds X.
+- Long change that wraps
+  onto a second line.
+
+## 0.5.1
+
+- Fixes Y.
+
+## 0.5.0
+
+- Old thing.
+"""
+
+
+def test_changes_between_lists_newer_versions_only():
+    assert update.changes_between(CHANGELOG, "0.5.0", "v0.6.0") == [
+        "v0.6.0: Adds X.",
+        "v0.6.0: Long change that wraps onto a second line.",
+        "v0.5.1: Fixes Y.",
+    ]
+    assert update.changes_between(CHANGELOG, "0.5.1", "v0.5.1") == []
+
+
+def test_clip_update_shows_changes(capsys, isolated_cfg, monkeypatch):
+    monkeypatch.setattr(update, "__version__", "0.5.0")
+    monkeypatch.setattr(update, "fetch_latest_tag", lambda timeout=3.0: "v0.6.0")
+    monkeypatch.setattr(update, "_urlopen_text", lambda url, timeout: CHANGELOG)
+
+    assert main(["update"]) == 0
+    out = capsys.readouterr().out
+    assert "changes[3]:" in out
+    assert "  v0.6.0: Adds X." in out
+    assert "clip update --skip" in out
+
+    assert main(["update", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["changes"][-1] == "v0.5.1: Fixes Y."
+
+
+def test_clip_update_without_changelog_still_reports(capsys, isolated_cfg, monkeypatch):
+    monkeypatch.setattr(update, "__version__", "0.5.0")
+    monkeypatch.setattr(update, "fetch_latest_tag", lambda timeout=3.0: "v0.6.0")
+
+    def boom(url, timeout):
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(update, "_urlopen_text", boom)
+    assert main(["update", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "outdated" and "changes" not in data
+
+
+def test_skip_mutes_notice_until_newer_release(capsys, isolated_cfg, monkeypatch):
+    monkeypatch.setattr(update, "__version__", "0.5.0")
+    monkeypatch.setattr(update, "fetch_latest_tag", lambda timeout=3.0: "v0.6.0")
+    monkeypatch.setattr(update, "_urlopen_text", lambda url, timeout: CHANGELOG)
+    monkeypatch.setattr(update, "_spawn_refresh", lambda: None)
+
+    assert main(["update", "--skip", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["skipped"] is True
+
+    cfg = config.load()
+    update._write_state({"checked_at": 1e12, "notified_at": 0})
+    assert update.check(cfg) is None
+
+    update._write_state({"latest": "v0.7.0"})
+    line = update.check(cfg)
+    assert line is not None and "v0.7.0" in line
+
+
+def test_skip_without_update_is_usage_error(capsys, isolated_cfg, monkeypatch):
+    monkeypatch.setattr(update, "__version__", "0.6.0")
+    monkeypatch.setattr(update, "fetch_latest_tag", lambda timeout=3.0: "v0.6.0")
+    assert main(["update", "--skip"]) == 2
