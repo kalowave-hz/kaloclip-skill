@@ -3,6 +3,14 @@
 `clip update` reads this file to tell users what a newer version brings. Add a
 `## <version>` section with one bullet per user-visible change on every release.
 
+## 0.6.0
+
+- New `clip tiktok seller-auth` links a TikTok Shop seller account so published
+  video records can fetch full store-side sales metrics (`fullPerformance`).
+- New `clip tiktok photo-publish`, `photo-status`, `photo-records`, and
+  `photo-cancel` publish and manage 1–35 shoppable TikTok photos (single
+  product, one product per image, or link to shop).
+
 ## 0.5.1
 
 - `clip update` lists what changed between your version and the latest one.

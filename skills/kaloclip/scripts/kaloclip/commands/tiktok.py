@@ -1,10 +1,12 @@
-"""`clip tiktok ...` — publish a video asset to the user's TikTok account as a shoppable post (free)."""
+"""`clip tiktok ...` — publish videos or shoppable photos to the user's TikTok account (free)."""
 
 from __future__ import annotations
 
 import datetime
+import json
 import string
 import time
+from pathlib import Path
 
 from .. import api, render
 from ..core import Command, Flag
@@ -14,6 +16,14 @@ from . import common
 BASE = "/tiktok-publish"
 TITLE_MAX = 30
 CAPTION_MAX = 4000
+PHOTO_CAPTION_MAX = 5000
+PHOTO_IMAGES_MAX = 35
+PHOTO_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+PHOTO_IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".webp")
+PHOTO_POST_TYPES = ("SINGLE_PRODUCT", "ONE_PRODUCT_PER_IMAGE", "LINK_TO_SHOP")
+SHOP_LANDINGS = ("HOME", "CATEGORY")
+SELLER_BUSINESS_TYPES = ("LOCAL_SELLER", "CROSS_BORDER_SELLER")
+PHOTO_UPLOAD_TIMEOUT = 120.0
 SCHEDULE_MAX_DAYS = 30
 STATUSES = ("INIT", "UPLOADING", "PRE_CHECKING", "PRE_CHECK_SUCCESS", "PENDING_PUBLISH", "PRE_CHECK_FAIL",
             "PUBLISHING", "SUCCESS", "FAIL", "CANCEL")
@@ -52,6 +62,23 @@ def auth(cfg, opts, args):
         "Give auth_url to the user to open in a browser and authorize their TikTok creator account; "
         "it is bound to this key's Kaloclip account",
         "Once they are done, `clip tiktok accounts` shows it (can_publish must be true)",
+    ])
+    return 0
+
+
+def seller_auth(cfg, opts, args):
+    common.need(opts, "--region", "--business-type")
+    params = {"region": opts["region"].strip(), "businessType": opts["business_type"]}
+    data = api.request(cfg, "GET", f"{BASE}/seller-auth-url", params=params, retries=1) or {}
+    if opts.get("json"):
+        render.emit_json(data)
+        return 0
+    render.emit_detail("tiktok_seller_auth", {"auth_url": data.get("authUrl")})
+    render.emit_help([
+        "Give auth_url to the user to open in a browser and authorize their TikTok Shop seller account; "
+        "Kaloclip binds it to this key's account via server callback (no browser login needed)",
+        "Once authorized, `clip tiktok accounts` lists the seller account and `clip tiktok records` / "
+        "`clip tiktok status` can fetch full store-side performance (fullPerformance)",
     ])
     return 0
 
@@ -148,24 +175,32 @@ def _record_row(r: dict) -> dict:
         "product_id": r.get("productId"),
         "title": r.get("title"),
         "credit_reward": r.get("creditRewardOutcome"),
+        "full_data_status": r.get("fullDataFetchStatus"),
+        "need_supplemental_auth": r.get("needSupplementalAuth") or None,
     })
 
 
 def _record_hints(r: dict) -> list[str]:
     rid, status = r.get("id"), r.get("status")
+    hints: list[str] = []
     if r.get("needConfirm"):
-        return ["The pre-check found the issues above — show them to the user; if they still want it posted, "
-                f"`clip tiktok confirm {rid}`; otherwise leave it (fix the video and publish again)"]
-    if status == "SUCCESS":
-        return ["Posted — give publish_url to the user"]
-    if status in ("FAIL", "PRE_CHECK_FAIL"):
-        return [f"Not posted ({r.get('failCode') or 'no code'}) — tell the user the reason; after fixing it, "
-                "`clip tiktok publish` the asset again"]
-    if status == "CANCEL":
-        return ["Cancelled by the user; nothing was posted"]
-    if status == "PENDING_PUBLISH":
-        return [f"Scheduled for {common.ms_iso(r.get('publishTime'))} — cancel with `clip tiktok cancel {rid}`"]
-    return [f"Still {status} — poll with `clip tiktok status {rid} --wait`; don't publish the asset again"]
+        hints.append("The pre-check found the issues above — show them to the user; if they still want it posted, "
+                     f"`clip tiktok confirm {rid}`; otherwise leave it (fix the video and publish again)")
+    elif status == "SUCCESS":
+        hints.append("Posted — give publish_url to the user")
+    elif status in ("FAIL", "PRE_CHECK_FAIL"):
+        hints.append(f"Not posted ({r.get('failCode') or 'no code'}) — tell the user the reason; after fixing it, "
+                     "`clip tiktok publish` the asset again")
+    elif status == "CANCEL":
+        hints.append("Cancelled by the user; nothing was posted")
+    elif status == "PENDING_PUBLISH":
+        hints.append(f"Scheduled for {common.ms_iso(r.get('publishTime'))} — cancel with `clip tiktok cancel {rid}`")
+    else:
+        hints.append(f"Still {status} — poll with `clip tiktok status {rid} --wait`; don't publish the asset again")
+    if r.get("needSupplementalAuth"):
+        hints.append("For full store-side sales metrics, authorize the seller account with "
+                     "`clip tiktok seller-auth --region <CC> --business-type LOCAL_SELLER|CROSS_BORDER_SELLER`")
+    return hints
 
 
 def _emit_record(r: dict, opts) -> int:
@@ -363,8 +398,257 @@ def cancel(cfg, opts, args):
     return _emit_record(_get_record(cfg, rid), opts)
 
 
-def _record_cmd(path, summary, handler, flags=(), writes=False, example=None):
-    return Command(path=path, summary=summary, handler=handler, flags=list(flags), positional="record_id",
+# --- shoppable photos --------------------------------------------------------------------
+
+def _photo_record_id(r: dict):
+    return r.get("id") or r.get("publishRecordId") or r.get("taskId")
+
+
+def _photo_row(r: dict) -> dict:
+    return common.compact({
+        "record_id": _photo_record_id(r),
+        "status": r.get("status"),
+        "post_type": r.get("linkPostType"),
+        "content_type": r.get("contentType"),
+        "mode": r.get("publishMode"),
+        "publish_time": common.ms_iso(r.get("publishTime")),
+        "posted": common.ms_iso(r.get("postTime")),
+        "photo_post_id": r.get("photoPostId"),
+        "publish_url": r.get("publishUrl"),
+        "asset_id": r.get("assetId"),
+        "account": r.get("accountName"),
+        "fail_code": r.get("failCode"),
+        "fail_reason": r.get("failReason"),
+    })
+
+
+def _photo_hints(r: dict) -> list[str]:
+    rid, status = _photo_record_id(r), r.get("status")
+    if status == "SUCCESS":
+        if r.get("publishUrl"):
+            return ["Posted — give photo_post_id and publish_url to the user"]
+        return ["Posted — give photo_post_id to the user"]
+    if status in ("FAIL", "PRE_CHECK_FAIL"):
+        return [f"Not posted ({r.get('failCode') or 'no code'}) — tell the user the reason; after fixing it, "
+                "submit a new `clip tiktok photo-publish`"]
+    if status == "CANCEL":
+        return ["Cancelled by the user; nothing was posted"]
+    if status == "PENDING_PUBLISH":
+        return [f"Scheduled for {common.ms_iso(r.get('publishTime'))} — cancel with `clip tiktok photo-cancel {rid}`"]
+    return [f"Still {status} — poll with `clip tiktok photo-status {rid} --wait`; don't submit again"]
+
+
+def _emit_photo(r: dict, opts) -> int:
+    if opts.get("json"):
+        render.emit_json(r)
+        return 0
+    render.emit_detail("photo_publish", _photo_row(r))
+    render.emit_help(_photo_hints(r))
+    return 0
+
+
+def _get_photo(cfg, rid: int) -> dict:
+    return api.request(cfg, "GET", f"{BASE}/photos/result", params={"id": rid}) or {}
+
+
+def _wait_photo(cfg, rid: int, timeout: int, *, sleep=time.sleep, clock=time.monotonic) -> dict:
+    deadline = clock() + timeout
+    while True:
+        r = _get_photo(cfg, rid)
+        if r.get("status") in TERMINAL or r.get("status") == "PENDING_PUBLISH" or clock() + common.POLL_SECONDS > deadline:
+            return r
+        sleep(common.POLL_SECONDS)
+
+
+def _photo_files(values: list[str]) -> list[Path]:
+    if not values:
+        raise UsageError("at least one --image is required")
+    if len(values) > PHOTO_IMAGES_MAX:
+        raise UsageError(f"at most {PHOTO_IMAGES_MAX} images per photo post, got {len(values)}")
+    paths = []
+    for v in values:
+        p = Path(v).expanduser()
+        if not p.is_file():
+            raise UsageError(f"--image: no such file: {v}")
+        if p.suffix.lower() not in PHOTO_IMAGE_TYPES:
+            raise UsageError(f"--image {v}: only JPEG/PNG/WEBP images are accepted")
+        if p.stat().st_size > PHOTO_IMAGE_MAX_BYTES:
+            raise UsageError(f"--image {v} is {p.stat().st_size // (1024 * 1024)} MB; the limit is 10 MB per image")
+        paths.append(p)
+    return paths
+
+
+def _forbid(opts, post_type: str, *flags: str) -> None:
+    present = [f for f in flags if opts.get(f.lstrip("-").replace("-", "_")) not in (None, "", [], False)]
+    if present:
+        raise UsageError(f"{', '.join(present)} not allowed when --post-type is {post_type}")
+
+
+def _load_slides(opts, expected: int) -> list[dict]:
+    raw_text = opts.get("slides")
+    file_path = opts.get("slides_file")
+    if bool(raw_text) == bool(file_path):
+        raise UsageError("ONE_PRODUCT_PER_IMAGE requires exactly one of --slides <JSON> or --slides-file <PATH>",
+                         ['e.g. --slides \'[{"productId":"...","productTitle":"...","title":"..."}]\''])
+    if file_path:
+        p = Path(file_path).expanduser()
+        if not p.is_file():
+            raise UsageError(f"--slides-file: no such file: {file_path}")
+        raw_text = p.read_text(encoding="utf-8")
+    try:
+        slides = json.loads(raw_text)
+    except json.JSONDecodeError as e:
+        raise UsageError(f"invalid JSON for slides: {e.msg}") from None
+    if not isinstance(slides, list) or not all(isinstance(s, dict) for s in slides):
+        raise UsageError("slides must be a JSON array of objects, one per image")
+    if len(slides) != expected:
+        raise UsageError(f"ONE_PRODUCT_PER_IMAGE requires one slide per image: got {len(slides)} slide(s) "
+                         f"for {expected} image(s)")
+    out = []
+    for idx, s in enumerate(slides, 1):
+        for req in ("productId", "productTitle", "title"):
+            if not str(s.get(req) or "").strip():
+                raise UsageError(f"slides[{idx - 1}] is missing required field '{req}'")
+        _check_title(str(s["title"]))
+        out.append(common.compact(dict(s)))
+    return out
+
+
+def photo_publish(cfg, opts, args):
+    common.need(opts, "--account", "--image", "--caption")
+    paths = _photo_files(opts["image"])
+    caption = opts["caption"]
+    if len(caption) > PHOTO_CAPTION_MAX:
+        raise UsageError(f"--caption is {len(caption)} characters; the limit is {PHOTO_CAPTION_MAX}")
+    post_type = opts.get("post_type") or "SINGLE_PRODUCT"
+    when = _publish_time(opts.get("schedule"))
+
+    payload: dict = {
+        "linkId": _link(opts),
+        "linkPostType": post_type,
+        "publishMode": "SCHEDULE" if when else "NOW",
+        "description": caption,
+        **common.compact({"publishTime": when, "requestId": (opts.get("request_id") or "").strip() or None}),
+    }
+
+    if post_type == "SINGLE_PRODUCT":
+        _forbid(opts, post_type, "--slides", "--slides-file", "--shop-landing", "--shop-id", "--group-id")
+        common.need(opts, "--product-id", "--product-title", "--title")
+        _check_title(opts["title"])
+        payload.update(common.compact({
+            "productId": opts["product_id"],
+            "productTitle": opts["product_title"],
+            "title": opts["title"],
+            "productPriceAmount": opts.get("price"),
+            "productPriceCurrency": opts.get("currency"),
+            "productImage": opts.get("product_image"),
+        }))
+    elif post_type == "ONE_PRODUCT_PER_IMAGE":
+        _forbid(opts, post_type, "--product-id", "--product-title", "--title", "--price", "--currency",
+                "--product-image", "--shop-landing", "--shop-id", "--group-id")
+        payload["slides"] = _load_slides(opts, len(paths))
+    elif post_type == "LINK_TO_SHOP":
+        _forbid(opts, post_type, "--product-id", "--product-title", "--price", "--currency",
+                "--product-image", "--slides", "--slides-file")
+        common.need(opts, "--shop-landing")
+        landing = opts["shop_landing"]
+        if landing == "CATEGORY":
+            common.need(opts, "--group-id")
+        if opts.get("title"):
+            _check_title(opts["title"])
+        payload.update(common.compact({
+            "shopLanding": landing,
+            "shopInfoShopId": opts.get("shop_id"),
+            "groupId": opts.get("group_id"),
+            "title": opts.get("title"),
+        }))
+
+    api.require_auth(cfg)
+    if not opts.get("yes"):
+        preview = {"method": "POST", "path": f"{BASE}/photos", "credits": 0,
+                   "images": [str(p) for p in paths], "payload": payload}
+        if opts.get("json"):
+            render.emit_json({"dry_run": preview})
+            return 0
+        render.emit_detail("dry_run", preview)
+        render.emit_help([
+            "Nothing was sent. This posts publicly on the user's TikTok account — rerun with --yes only after "
+            "the user has seen and agreed to this account, images, product/shop link, caption and time",
+        ])
+        return 0
+    try:
+        data = api.request(
+            cfg, "POST", f"{BASE}/photos",
+            files=[("images", p) for p in paths],
+            form={"payload": (json.dumps(payload, ensure_ascii=False), "application/json")},
+            timeout=PHOTO_UPLOAD_TIMEOUT, retries=1,
+        ) or {}
+    except ClipError as e:
+        if e.kind == "network":
+            e.help_lines = [
+                "The outcome is unknown — check `clip tiktok photo-records` before publishing again",
+            ]
+        raise
+    rid = _photo_record_id(data)
+    if opts.get("wait") and rid is not None:
+        return _emit_photo(_wait_photo(cfg, int(rid), int(opts.get("timeout") or common.WAIT_DEFAULT)), opts)
+    if opts.get("json"):
+        render.emit_json(data)
+        return 0
+    render.emit_detail("photo_publish", _photo_row(data))
+    render.emit_help([f"Poll it: `clip tiktok photo-status {rid} --wait`; don't submit again meanwhile"])
+    return 0
+
+
+def photo_status(cfg, opts, args):
+    rid = _record_id(args[0])
+    if opts.get("wait"):
+        return _emit_photo(_wait_photo(cfg, rid, int(opts.get("timeout") or common.WAIT_DEFAULT)), opts)
+    return _emit_photo(_get_photo(cfg, rid), opts)
+
+
+def photo_records(cfg, opts, args):
+    page = opts.get("page") or 1
+    for s in opts.get("status") or []:
+        if s not in STATUSES:
+            raise UsageError(f"invalid --status '{s}'", [f"valid values: {', '.join(STATUSES)}"])
+    params = {
+        "assetId": common.asset_id(opts.get("asset"), "--asset"),
+        "statuses": ",".join(opts.get("status") or []) or None,
+        "publishMode": opts.get("mode"),
+        "linkId": common.asset_id(opts.get("account"), "--account"),
+        "pageNo": page,
+        "pageSize": opts.get("page_size") or 20,
+    }
+    data = api.request(cfg, "GET", f"{BASE}/photos/page", params=params) or {}
+    if opts.get("json"):
+        render.emit_json(data)
+        return 0
+    items = [r for r in data.get("data") or [] if isinstance(r, dict)]
+    if not items:
+        render.emit_empty("photo_publishes", f"page {page}, {data.get('total') or 0} in total",
+                          ["Publish shoppable photos with `clip tiktok photo-publish`"])
+        return 0
+    rows = [_photo_row(r) for r in items]
+    render.emit_table("photo_publishes", rows, ("record_id", "status", "post_type", "mode", "publish_time",
+                                                "photo_post_id", "asset_id", "fail_reason"))
+    hints = []
+    total = data.get("total")
+    if isinstance(total, int) and page * (data.get("pageSize") or params["pageSize"]) < total:
+        hints.append(f"More: rerun with --page {page + 1}")
+    hints.append("Details of one: `clip tiktok photo-status <record_id>`")
+    render.emit_help(hints)
+    return 0
+
+
+def photo_cancel(cfg, opts, args):
+    rid = _record_id(args[0])
+    api.request(cfg, "POST", f"{BASE}/photos/cancel", body={"id": rid}, retries=1)
+    return _emit_photo(_get_photo(cfg, rid), opts)
+
+
+def _record_cmd(path, summary, handler, flags=(), writes=False, example=None, positional="record_id"):
+    return Command(path=path, summary=summary, handler=handler, flags=list(flags), positional=positional,
                    pos_min=1, pos_max=1, examples=[example or f"clip {path} 9012"], writes=writes)
 
 
@@ -375,6 +659,17 @@ COMMANDS = [
         handler=auth,
         flags=[Flag("--region", "creator region, e.g. US (default app if omitted)", metavar="CC")],
         examples=["clip tiktok auth --region US"],
+    ),
+    Command(
+        path="tiktok seller-auth",
+        summary="Link a TikTok Shop seller account for full store-side video sales metrics (free)",
+        handler=seller_auth,
+        flags=[
+            Flag("--region", "store region, e.g. US", metavar="CC"),
+            Flag("--business-type", "LOCAL_SELLER | CROSS_BORDER_SELLER", choices=SELLER_BUSINESS_TYPES,
+                 metavar="TYPE"),
+        ],
+        examples=["clip tiktok seller-auth --region US --business-type LOCAL_SELLER"],
     ),
     Command(
         path="tiktok accounts",
@@ -456,4 +751,61 @@ COMMANDS = [
     _record_cmd("tiktok confirm", "Post a publish held by pre-check issues (dry run shows the issues unless --yes)",
                 confirm, [Flag("--yes", "really post it", kind="flag", default=False)], writes=True),
     _record_cmd("tiktok cancel", "Cancel a scheduled publish that hasn't been posted yet", cancel),
+    Command(
+        path="tiktok photo-publish",
+        summary="Post 1-35 shoppable photos to TikTok (free; public — dry run unless --yes)",
+        handler=photo_publish,
+        flags=[
+            _account_flag(),
+            Flag("--image", f"local JPEG/PNG/WEBP image file (repeat in order, 1-{PHOTO_IMAGES_MAX}, ≤10MB each)",
+                 kind="multi", default=[], metavar="PATH"),
+            Flag("--caption", f"post caption, ≤{PHOTO_CAPTION_MAX} chars", metavar="TEXT"),
+            Flag("--post-type", " | ".join(PHOTO_POST_TYPES), default="SINGLE_PRODUCT", choices=PHOTO_POST_TYPES,
+                 metavar="TYPE"),
+            Flag("--product-id", "product id from `clip tiktok products` (SINGLE_PRODUCT)", metavar="ID"),
+            Flag("--product-title", "product title (SINGLE_PRODUCT)", metavar="TEXT"),
+            Flag("--title", f"anchor text, ≤{TITLE_MAX} chars, no punctuation (SINGLE_PRODUCT / optional LINK_TO_SHOP)",
+                 metavar="TEXT"),
+            Flag("--price", "product price for the record (SINGLE_PRODUCT)", metavar="AMOUNT"),
+            Flag("--currency", "currency of --price (SINGLE_PRODUCT)", metavar="CUR"),
+            Flag("--product-image", "product image URL (SINGLE_PRODUCT)", metavar="URL"),
+            Flag("--slides", "JSON array of per-image product slides (ONE_PRODUCT_PER_IMAGE)", metavar="JSON"),
+            Flag("--slides-file", "path to JSON file of per-image product slides (ONE_PRODUCT_PER_IMAGE)",
+                 metavar="PATH"),
+            Flag("--shop-landing", "HOME | CATEGORY (LINK_TO_SHOP)", choices=SHOP_LANDINGS, metavar="LANDING"),
+            Flag("--shop-id", "TikTok shop_id override (LINK_TO_SHOP)", metavar="ID"),
+            Flag("--group-id", "category group_id (required when --shop-landing CATEGORY)", metavar="ID"),
+            Flag("--schedule", f"post later instead of now: ISO time (no zone = local) or epoch ms, "
+                 f"≤{SCHEDULE_MAX_DAYS} days ahead", metavar="TIME"),
+            Flag("--request-id", "optional idempotency requestId", metavar="ID"),
+            Flag("--yes", "really publish; without --yes the request is only printed", kind="flag", default=False),
+            *common.wait_flags(),
+        ],
+        examples=[
+            "clip tiktok photo-publish --account 31 --image a.jpg --image b.jpg --product-id 1732267711640867814 "
+            "--product-title 'Cat Scratching Pad' --title 'Shop scratch pad' --caption 'Best cat pad'",
+            "clip tiktok photo-publish --account 31 --image a.jpg --post-type LINK_TO_SHOP "
+            "--shop-landing HOME --shop-id 7491234567890 --title 'Visit shop' --caption 'Visit our store'",
+        ],
+        writes=True,
+    ),
+    _record_cmd("tiktok photo-status", "State of one shoppable photo publish: status, photo_post_id (free)",
+                photo_status, common.wait_flags(), example="clip tiktok photo-status 15208 --wait"),
+    Command(
+        path="tiktok photo-records",
+        summary="Shoppable photo publish history, paged (free)",
+        handler=photo_records,
+        flags=[
+            Flag("--asset", "only this photo asset", metavar="ID"),
+            Flag("--status", "filter by status (repeat): " + "|".join(STATUSES), kind="multi", default=[],
+                 metavar="STATUS"),
+            Flag("--mode", "NOW | SCHEDULE", choices=MODES, metavar="MODE"),
+            _account_flag(),
+            Flag("--page", "page number, from 1", kind="int", default=1, min=1, metavar="N"),
+            Flag("--page-size", "rows per page (max 100)", kind="int", default=20, min=1, max=100, metavar="N"),
+        ],
+        examples=["clip tiktok photo-records"],
+    ),
+    _record_cmd("tiktok photo-cancel", "Cancel a scheduled shoppable photo publish (PENDING_PUBLISH only)",
+                photo_cancel, example="clip tiktok photo-cancel 15208"),
 ]
