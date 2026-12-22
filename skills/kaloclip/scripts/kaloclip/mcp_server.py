@@ -23,9 +23,9 @@ TOOLS = {
 PRESENTATION_FLAGS = {"json"}
 # Free, but they change the account: new image assets, a new character, a character's voice.
 _CREATES_ASSETS = {"image upload", "image import", "asset upload-video", "character create", "character voice",
-                   "tiktok auth", "tiktok cancel"}
+                   "tiktok auth", "tiktok seller-auth", "tiktok cancel", "tiktok photo-cancel"}
 # Free, but they post publicly on the user's TikTok account.
-_PUBLISHES = {"tiktok publish", "tiktok confirm"}
+_PUBLISHES = {"tiktok publish", "tiktok confirm", "tiktok photo-publish"}
 
 _WRITE_NOTE = (
     " Spends credits. Without yes=true nothing is sent: the result is a dry_run with the exact request, "
@@ -143,9 +143,11 @@ def create_server():
                      "dry run until called again with yes=true — do that without asking when the user "
                      "requested the job and the balance covers it, unless they asked to approve costs first. "
                      "remake_create makes a product video that follows a reference video (also paid, same dry "
-                     "run rule). tiktok_publish posts a video asset publicly to the user's linked TikTok account "
-                     "(tiktok_auth → tiktok_accounts → tiktok_products → tiktok_publish → tiktok_status): it is "
-                     "free, but call it with yes=true only after the user agreed to the exact post. "
+                     "run rule). tiktok_publish posts a video asset and tiktok_photo-publish posts 1-35 shoppable "
+                     "photos publicly to the user's linked TikTok account (tiktok_auth / tiktok_seller-auth → "
+                     "tiktok_accounts → tiktok_products → tiktok_publish / tiktok_photo-publish → tiktok_status / "
+                     "tiktok_photo-status): both are free, but call with yes=true only after the user agreed to "
+                     "the exact post. "
                      "Jobs are async: "
                      "poll them, never resubmit one that is queued/processing. Credentials come from the "
                      "local environment/configuration. Results contain raw upstream JSON data.",

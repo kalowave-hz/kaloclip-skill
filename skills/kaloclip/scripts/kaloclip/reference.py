@@ -43,6 +43,7 @@ COMMAND_TABLE = [
     ("clip remake create", "[credits] product video following a reference video (≤30s); --video or --video-asset"),
     ("clip job <job_id>", "any job's state and output; --wait"),
     ("clip tiktok auth", "link a TikTok creator account — URL for the user (free)"),
+    ("clip tiktok seller-auth", "link a TikTok Shop seller account for full video sales metrics (free)"),
     ("clip tiktok accounts", "linked TikTok accounts; link_id is --account (free)"),
     ("clip tiktok products", "TikTok Shop products to attach; --account (free)"),
     ("clip tiktok music <keyword>", "commercial music; replaces the video's audio (free)"),
@@ -51,6 +52,10 @@ COMMAND_TABLE = [
     ("clip tiktok records", "publish history with sales; --asset --status"),
     ("clip tiktok confirm <record_id>", "[public] post despite pre-check issues"),
     ("clip tiktok cancel <record_id>", "cancel a scheduled publish"),
+    ("clip tiktok photo-publish", "[public] post 1-35 shoppable photos with product/shop link; dry run unless --yes"),
+    ("clip tiktok photo-status <record_id>", "shoppable photo publish state and photo_post_id; --wait"),
+    ("clip tiktok photo-records", "shoppable photo publish history, paged"),
+    ("clip tiktok photo-cancel <record_id>", "cancel a scheduled shoppable photo publish"),
     ("clip config", "show/set key (shared with kalo) and endpoint"),
     ("clip update", "check for a newer clip / skill version and what changed; --skip mutes it (sync, free)"),
 ]

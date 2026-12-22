@@ -84,9 +84,16 @@ def multipart(files: list[tuple[str, Path]], fields: dict | None = None) -> tupl
     for key, value in (fields or {}).items():
         if value is None:
             continue
-        parts.append(
-            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode("utf-8")
-        )
+        if isinstance(value, tuple):
+            text, ctype = value
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n'
+                f"Content-Type: {ctype}\r\n\r\n{text}\r\n".encode("utf-8")
+            )
+        else:
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode("utf-8")
+            )
     for field, p in files:
         ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         name = p.name.replace('"', "")

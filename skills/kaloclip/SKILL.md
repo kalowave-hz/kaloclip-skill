@@ -4,9 +4,9 @@ description: >
   Use to make AI product videos / TikTok Shop ads from a product link or images
   (script → finished video), or to watch / break down any TikTok or YouTube Shorts video into
   script, shots and voice-over instead of grabbing frames, remake a reference video for a product,
-  and publish a finished video to the user's TikTok account with a product attached — 看视频内容、
+  and publish a finished video or shoppable photos to the user's TikTok account with a product attached — 看视频内容、
   带货视频、商品视频、UGC 广告、短视频脚本、AI 生成视频、仿写/拆解爆款、视频复刻、分镜、发布到
-  TikTok、挂车发布. Takes TikTok Shop, Kalodata or Amazon product links. Runs Kaloclip via the bundled `clip` CLI (Python, zero install); jobs spend
+  TikTok、挂车发布、图文发布. Takes TikTok Shop, Kalodata or Amazon product links. Runs Kaloclip via the bundled `clip` CLI (Python, zero install); jobs spend
   Kalo Credits. Use even if the user never says "kaloclip".
 ---
 
@@ -85,14 +85,19 @@ and don't retry. Walk the user through these steps and wait:
 | `clip remake create` | `[credits]` product video following a reference video (≤30s); product flags as `script create`, `--bgm regenerate\|keep\|remove` |
 | `clip job <job_id>` | any job's state and output; `--wait` |
 | `clip tiktok auth` | URL for the user to link a TikTok creator account; `--region US` |
+| `clip tiktok seller-auth` | URL for TikTok Shop seller supplemental auth (full store-side sales metrics); `--region --business-type` |
 | `clip tiktok accounts` | linked TikTok accounts; `link_id` is `--account` |
-| `clip tiktok products` | TikTok Shop products the account can attach; `--account` |
+| `clip tiktok products` | TikTok Shop products the account can attach; `--account` (`--page-size` ≤20 recommended) |
 | `clip tiktok music <keyword>` | commercial music; `--account` (replaces the video's whole audio) |
 | `clip tiktok publish` | `[public]` post a video asset with a product; dry run unless `--yes` |
 | `clip tiktok status <record_id>` | publish state, pre-check issues, `publish_url`; `--wait` |
 | `clip tiktok records` | publish history (website's too) with sales; `--asset --status --mode --account` |
 | `clip tiktok confirm <record_id>` | `[public]` post a publish held by pre-check issues |
 | `clip tiktok cancel <record_id>` | cancel a scheduled publish |
+| `clip tiktok photo-publish` | `[public]` post 1–35 shoppable photos with product/shop link; dry run unless `--yes` |
+| `clip tiktok photo-status <record_id>` | shoppable photo publish state and `photo_post_id`; `--wait` |
+| `clip tiktok photo-records` | shoppable photo publish history, paged |
+| `clip tiktok photo-cancel <record_id>` | cancel a scheduled shoppable photo publish |
 | `clip config` | show/set key (shared with kalo) and endpoint (`--base-url staging`) |
 | `clip update` | check for a newer clip / skill version and what changed; `--skip` mutes that version (sync, free) |
 
@@ -199,17 +204,22 @@ pass the takeaways to `script create` instead.
 
 ## Publishing to TikTok
 
-`clip tiktok …` posts a video asset of the account to the user's own TikTok account with a TikTok
-Shop product attached (挂车). It is free but public, so it follows its own rule: `clip tiktok publish`
-and `clip tiktok confirm` only print a dry run until rerun with `--yes`, and you rerun only after the
-user has seen and agreed to that exact post (account, video, product, anchor title, caption, time).
-A request like "publish it" is not a blank cheque for details you picked yourself.
+`clip tiktok …` posts a video asset or 1–35 shoppable photos to the user's own TikTok account with
+a TikTok Shop product or shop link attached (挂车). It is free but public, so it follows its own
+rule: `clip tiktok publish`, `clip tiktok confirm` and `clip tiktok photo-publish` only print a dry
+run until rerun with `--yes`, and you rerun only after the user has seen and agreed to that exact
+post (account, media, product/shop link, anchor title, caption, time). A request like "publish it"
+is not a blank cheque for details you picked yourself.
 
 1. `clip tiktok accounts` — need a row with `type` CREATOR and `can_publish` true. None, or
    `expired`: `clip tiktok auth [--region US]`, give the URL to the user, wait until they finish,
    then check `clip tiktok accounts` again.
-2. `clip tiktok products --account <link_id>` — pick the product with the user (`added` ADDED).
-3. The video: `--asset <id>` — a finished video job's `userAssetId`, or a row of
+   - For full store-side sales metrics (`fullPerformance` in `tiktok records` / `tiktok status`),
+     link a seller account with `clip tiktok seller-auth --region US --business-type LOCAL_SELLER|CROSS_BORDER_SELLER`
+     (optional for publishing itself).
+2. `clip tiktok products --account <link_id>` — pick the product with the user (`added` ADDED or ADDABLE;
+   keep `--page-size` ≤20).
+3. **Video post**: `--asset <id>` — a finished video job's `userAssetId`, or a row of
    `clip asset list --type VID --source AI --state COMPLETED`.
 4. `clip tiktok publish --account <link_id> --asset <id> --product-id <id> --product-title <title>
    --title <anchor text> --caption <caption>` → dry run → after the user agrees, the same with `--yes --wait`.
@@ -223,10 +233,20 @@ A request like "publish it" is not a blank cheque for details you picked yoursel
      `need_confirm` — show the issues, and only if the user still wants it, `clip tiktok confirm <record_id> --yes`.
 5. `clip tiktok status <record_id> --wait` until `SUCCESS` (hand `publish_url` to the user) or
    `FAIL` / `PRE_CHECK_FAIL` (tell them `fail_reason`).
+6. **Shoppable photo post**: `clip tiktok photo-publish --account <link_id> --image a.jpg [--image b.jpg ...] --caption <caption>`
+   (1–35 JPEG/PNG/WEBP files in order, ≤10MB each; caption ≤5000 chars) → dry run → rerun with
+   `--yes --wait` after the user agrees.
+   - `--post-type SINGLE_PRODUCT` (default): `--product-id --product-title --title [--price --currency]`.
+   - `--post-type ONE_PRODUCT_PER_IMAGE`: `--slides <JSON>` or `--slides-file <path>` (one slide object per `--image`).
+   - `--post-type LINK_TO_SHOP`: `--shop-landing HOME|CATEGORY [--shop-id <id>] [--group-id <id>] [--title <text>]`
+     (`--group-id` required for `CATEGORY`).
+   - Poll with `clip tiktok photo-status <record_id> --wait` (`photo_post_id` when `SUCCESS`), list with
+     `clip tiktok photo-records`, cancel a scheduled post with `clip tiktok photo-cancel <record_id>`.
 
-One asset has at most one publish in flight: `PUBLISH_DUPLICATE` or a timed-out publish means look
-it up with `clip tiktok records --asset <id>` and keep polling that record — never post again.
-`clip tiktok records` also shows orders and GMV of earlier posts.
+One video asset has at most one publish in flight: `PUBLISH_DUPLICATE` or a timed-out publish means
+look it up with `clip tiktok records --asset <id>` and keep polling that record — never post again.
+For a timed-out photo publish, check `clip tiktok photo-records` before posting again.
+`clip tiktok records` also shows orders and GMV of earlier video posts.
 
 ## Spending credits
 

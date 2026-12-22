@@ -1,3 +1,4 @@
+import json
 import time
 
 from kaloclip.cli import main
@@ -222,3 +223,149 @@ def test_tiktok_cancel(capsys, env):
     code, out = run(capsys, "tiktok", "cancel", "9012")
     assert code == 0 and "Cancelled" in out
     assert calls(env, "POST", "/tiktok-publish/videos/cancel")[0][4] == {"id": 9012}
+
+
+def test_tiktok_seller_auth(capsys, env):
+    code, out = run(capsys, "tiktok", "seller-auth", "--region", "US")
+    assert code == 2 and "--business-type" in out and env.requests == []
+    env.responses["/tiktok-publish/seller-auth-url"] = ok({
+        "authUrl": "https://services.tiktokshop.com/open/authorize?service_id=1&state=s",
+    })
+    code, out = run(capsys, "tiktok", "seller-auth", "--region", "US", "--business-type", "LOCAL_SELLER")
+    assert code == 0 and "services.tiktokshop.com/open/authorize" in out
+    (_, _, query, _, _), = calls(env, "GET", "/tiktok-publish/seller-auth-url")
+    assert query == {"region": "US", "businessType": "LOCAL_SELLER"}
+
+
+def test_tiktok_status_hints_seller_auth_when_needed(capsys, env):
+    env.responses["/tiktok-publish/videos/result"] = ok({
+        "id": 9012, "status": "SUCCESS", "publishUrl": "https://tt/v/9012",
+        "fullDataFetchStatus": "NOT_APPLICABLE", "needSupplementalAuth": True,
+    })
+    code, out = run(capsys, "tiktok", "status", "9012")
+    assert code == 0 and "clip tiktok seller-auth" in out
+
+
+def _img(tmp_path, name="a.jpg", content=b"\xff\xd8\xffdemo"):
+    p = tmp_path / name
+    p.write_bytes(content)
+    return str(p)
+
+
+def test_tiktok_photo_publish_single_product_dry_run_and_wait(capsys, env, tmp_path):
+    a, b = _img(tmp_path, "a.jpg", b"IMG1"), _img(tmp_path, "b.png", b"IMG2")
+    base = [
+        "tiktok", "photo-publish", "--account", "433", "--image", a, "--image", b,
+        "--product-id", "1732267711640867814", "--product-title", "Magnetic Cat Scratching Pad",
+        "--price", "4.99", "--currency", "USD", "--title", "Shop scratch pad",
+        "--caption", "Cat scratch pad carousel caption",
+    ]
+    code, out = run(capsys, *base)
+    assert code == 0 and "Nothing was sent" in out and "--yes" in out
+    assert env.requests == []
+
+    env.responses["/tiktok-publish/photos"] = ok({"id": 15208, "assetId": 852534, "status": "INIT"})
+    env.responses["/tiktok-publish/photos/result"] = [
+        ok({"id": 15208, "status": "UPLOADING", "contentType": "PHOTO"}),
+        ok({"id": 15208, "status": "SUCCESS", "contentType": "PHOTO",
+            "linkPostType": "SINGLE_PRODUCT", "photoPostId": "7717552591999175949"}),
+    ]
+    code, out = run(capsys, *base, "--yes", "--wait")
+    assert code == 0, out
+    assert "7717552591999175949" in out and "SINGLE_PRODUCT" in out
+    (_, _, _, headers, raw), = calls(env, "POST", "/tiktok-publish/photos")
+    assert headers["content-type"].startswith("multipart/form-data; boundary=")
+    assert b'name="payload"\r\nContent-Type: application/json\r\n\r\n' in raw
+    assert b'name="images"; filename="a.jpg"' in raw and b"IMG1" in raw
+    assert b'name="images"; filename="b.png"' in raw and b"IMG2" in raw
+    payload_part = raw.split(b'name="payload"\r\nContent-Type: application/json\r\n\r\n', 1)[1].split(b"\r\n--", 1)[0]
+    payload = json.loads(payload_part.decode("utf-8"))
+    assert payload == {
+        "linkId": 433,
+        "linkPostType": "SINGLE_PRODUCT",
+        "publishMode": "NOW",
+        "description": "Cat scratch pad carousel caption",
+        "productId": "1732267711640867814",
+        "productTitle": "Magnetic Cat Scratching Pad",
+        "title": "Shop scratch pad",
+        "productPriceAmount": "4.99",
+        "productPriceCurrency": "USD",
+    }
+    assert len(calls(env, "GET", "/tiktok-publish/photos/result")) == 2
+    assert calls(env, "GET", "/tiktok-publish/photos/result")[0][2] == {"id": "15208"}
+
+
+def test_tiktok_photo_publish_one_product_per_image(capsys, env, tmp_path):
+    a, b = _img(tmp_path, "1.jpg"), _img(tmp_path, "2.webp")
+    slides = [
+        {"productId": "p1", "title": "Scratch pad deal", "productTitle": "Cat scratch pad",
+         "productPriceAmount": "4.99", "productPriceCurrency": "USD"},
+        {"productId": "p2", "title": "Dog bottle deal", "productTitle": "Dog water bottle"},
+    ]
+    # slide count mismatch rejected locally
+    code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", a, "--image", b,
+                    "--post-type", "ONE_PRODUCT_PER_IMAGE", "--slides", json.dumps(slides[:1]),
+                    "--caption", "Two products")
+    assert code == 2 and "one slide per image" in out and env.requests == []
+
+    # slides-file accepted on submit
+    slides_file = tmp_path / "slides.json"
+    slides_file.write_text(json.dumps(slides), encoding="utf-8")
+    env.responses["/tiktok-publish/photos"] = ok({"id": 15209, "status": "INIT"})
+    code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", a, "--image", b,
+                    "--post-type", "ONE_PRODUCT_PER_IMAGE", "--slides-file", str(slides_file),
+                    "--caption", "Two products", "--yes")
+    assert code == 0, out
+    raw = calls(env, "POST", "/tiktok-publish/photos")[0][4]
+    payload_part = raw.split(b'name="payload"\r\nContent-Type: application/json\r\n\r\n', 1)[1].split(b"\r\n--", 1)[0]
+    payload = json.loads(payload_part.decode("utf-8"))
+    assert payload["linkPostType"] == "ONE_PRODUCT_PER_IMAGE" and len(payload["slides"]) == 2
+
+
+def test_tiktok_photo_publish_link_to_shop(capsys, env, tmp_path):
+    a = _img(tmp_path, "shop.jpg")
+    # product fields rejected for LINK_TO_SHOP
+    code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", a,
+                    "--post-type", "LINK_TO_SHOP", "--shop-landing", "HOME",
+                    "--product-id", "p1", "--caption", "Visit shop")
+    assert code == 2 and "not allowed" in out and env.requests == []
+    # CATEGORY requires --group-id
+    code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", a,
+                    "--post-type", "LINK_TO_SHOP", "--shop-landing", "CATEGORY", "--caption", "Cat")
+    assert code == 2 and "--group-id" in out and env.requests == []
+
+    env.responses["/tiktok-publish/photos"] = ok({"id": 15210, "status": "INIT"})
+    code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", a,
+                    "--post-type", "LINK_TO_SHOP", "--shop-landing", "CATEGORY",
+                    "--group-id", "grp-1", "--shop-id", "shop-9", "--caption", "Category spotlight", "--yes")
+    assert code == 0, out
+    raw = calls(env, "POST", "/tiktok-publish/photos")[0][4]
+    payload_part = raw.split(b'name="payload"\r\nContent-Type: application/json\r\n\r\n', 1)[1].split(b"\r\n--", 1)[0]
+    payload = json.loads(payload_part.decode("utf-8"))
+    assert payload["shopLanding"] == "CATEGORY" and payload["groupId"] == "grp-1"
+    assert payload["shopInfoShopId"] == "shop-9"
+
+
+def test_tiktok_photo_publish_rejects_bad_images(capsys, env, tmp_path):
+    gif = _img(tmp_path, "anim.gif", b"GIF89a")
+    code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", gif,
+                    "--product-id", "p1", "--product-title", "P", "--title", "Deal", "--caption", "Hi")
+    assert code == 2 and "JPEG/PNG/WEBP" in out and env.requests == []
+
+
+def test_tiktok_photo_records_and_cancel(capsys, env):
+    env.responses["/tiktok-publish/photos/page"] = ok({
+        "data": [{"id": 15208, "status": "SUCCESS", "linkPostType": "SINGLE_PRODUCT",
+                  "photoPostId": "7717552591999175949", "assetId": 852534}],
+        "pageNo": 1, "pageSize": 20, "total": 1,
+    })
+    code, out = run(capsys, "tiktok", "photo-records", "--asset", "852534")
+    assert code == 0 and "7717552591999175949" in out
+    assert calls(env, "GET", "/tiktok-publish/photos/page")[0][2] == {
+        "assetId": "852534", "pageNo": "1", "pageSize": "20",
+    }
+
+    env.responses["/tiktok-publish/photos/result"] = ok({"id": 15208, "status": "CANCEL"})
+    code, out = run(capsys, "tiktok", "photo-cancel", "15208")
+    assert code == 0 and "Cancelled" in out
+    assert calls(env, "POST", "/tiktok-publish/photos/cancel")[0][4] == {"id": 15208}
