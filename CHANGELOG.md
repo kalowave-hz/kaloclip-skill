@@ -3,6 +3,13 @@
 `clip update` reads this file to tell users what a newer version brings. Add a
 `## <version>` section with one bullet per user-visible change on every release.
 
+## 0.7.0
+
+- New `clip instagram` and `clip facebook` commands link an account and post a
+  video asset as a Reel (status, records, cancel).
+- `clip tiktok photo-publish` no longer accepts `requestId`. Photo records
+  filter by status and account only, matching the public OpenAPI.
+
 ## 0.6.0
 
 - New `clip tiktok seller-auth` links a TikTok Shop seller account so published

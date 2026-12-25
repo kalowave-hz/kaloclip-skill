@@ -21,7 +21,8 @@ PHOTO_IMAGES_MAX = 35
 PHOTO_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 PHOTO_IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".webp")
 PHOTO_POST_TYPES = ("SINGLE_PRODUCT", "ONE_PRODUCT_PER_IMAGE", "LINK_TO_SHOP")
-SHOP_LANDINGS = ("HOME", "CATEGORY")
+SHOP_LANDINGS = ("HOME", "CATEGORY", "COLLECTION")
+PHOTO_STATUSES = ("INIT", "UPLOADING", "PENDING_PUBLISH", "PUBLISHING", "SUCCESS", "FAIL", "CANCEL")
 SELLER_BUSINESS_TYPES = ("LOCAL_SELLER", "CROSS_BORDER_SELLER")
 PHOTO_UPLOAD_TIMEOUT = 120.0
 SCHEDULE_MAX_DAYS = 30
@@ -401,7 +402,7 @@ def cancel(cfg, opts, args):
 # --- shoppable photos --------------------------------------------------------------------
 
 def _photo_record_id(r: dict):
-    return r.get("id") or r.get("publishRecordId") or r.get("taskId")
+    return r.get("id")
 
 
 def _photo_row(r: dict) -> dict:
@@ -506,7 +507,7 @@ def _load_slides(opts, expected: int) -> list[dict]:
                          f"for {expected} image(s)")
     out = []
     for idx, s in enumerate(slides, 1):
-        for req in ("productId", "productTitle", "title"):
+        for req in ("productId", "title"):
             if not str(s.get(req) or "").strip():
                 raise UsageError(f"slides[{idx - 1}] is missing required field '{req}'")
         _check_title(str(s["title"]))
@@ -528,7 +529,7 @@ def photo_publish(cfg, opts, args):
         "linkPostType": post_type,
         "publishMode": "SCHEDULE" if when else "NOW",
         "description": caption,
-        **common.compact({"publishTime": when, "requestId": (opts.get("request_id") or "").strip() or None}),
+        **common.compact({"publishTime": when}),
     }
 
     if post_type == "SINGLE_PRODUCT":
@@ -552,7 +553,7 @@ def photo_publish(cfg, opts, args):
                 "--product-image", "--slides", "--slides-file")
         common.need(opts, "--shop-landing")
         landing = opts["shop_landing"]
-        if landing == "CATEGORY":
+        if landing in ("CATEGORY", "COLLECTION"):
             common.need(opts, "--group-id")
         if opts.get("title"):
             _check_title(opts["title"])
@@ -610,12 +611,10 @@ def photo_status(cfg, opts, args):
 def photo_records(cfg, opts, args):
     page = opts.get("page") or 1
     for s in opts.get("status") or []:
-        if s not in STATUSES:
-            raise UsageError(f"invalid --status '{s}'", [f"valid values: {', '.join(STATUSES)}"])
+        if s not in PHOTO_STATUSES:
+            raise UsageError(f"invalid --status '{s}'", [f"valid values: {', '.join(PHOTO_STATUSES)}"])
     params = {
-        "assetId": common.asset_id(opts.get("asset"), "--asset"),
         "statuses": ",".join(opts.get("status") or []) or None,
-        "publishMode": opts.get("mode"),
         "linkId": common.asset_id(opts.get("account"), "--account"),
         "pageNo": page,
         "pageSize": opts.get("page_size") or 20,
@@ -772,12 +771,12 @@ COMMANDS = [
             Flag("--slides", "JSON array of per-image product slides (ONE_PRODUCT_PER_IMAGE)", metavar="JSON"),
             Flag("--slides-file", "path to JSON file of per-image product slides (ONE_PRODUCT_PER_IMAGE)",
                  metavar="PATH"),
-            Flag("--shop-landing", "HOME | CATEGORY (LINK_TO_SHOP)", choices=SHOP_LANDINGS, metavar="LANDING"),
+            Flag("--shop-landing", "HOME | CATEGORY | COLLECTION (LINK_TO_SHOP)", choices=SHOP_LANDINGS, metavar="LANDING"),
             Flag("--shop-id", "TikTok shop_id override (LINK_TO_SHOP)", metavar="ID"),
-            Flag("--group-id", "category group_id (required when --shop-landing CATEGORY)", metavar="ID"),
+            Flag("--group-id", "category/collection group_id (required when --shop-landing CATEGORY or COLLECTION)",
+                 metavar="ID"),
             Flag("--schedule", f"post later instead of now: ISO time (no zone = local) or epoch ms, "
                  f"≤{SCHEDULE_MAX_DAYS} days ahead", metavar="TIME"),
-            Flag("--request-id", "optional idempotency requestId", metavar="ID"),
             Flag("--yes", "really publish; without --yes the request is only printed", kind="flag", default=False),
             *common.wait_flags(),
         ],
@@ -796,10 +795,8 @@ COMMANDS = [
         summary="Shoppable photo publish history, paged (free)",
         handler=photo_records,
         flags=[
-            Flag("--asset", "only this photo asset", metavar="ID"),
-            Flag("--status", "filter by status (repeat): " + "|".join(STATUSES), kind="multi", default=[],
+            Flag("--status", "filter by status (repeat): " + "|".join(PHOTO_STATUSES), kind="multi", default=[],
                  metavar="STATUS"),
-            Flag("--mode", "NOW | SCHEDULE", choices=MODES, metavar="MODE"),
             _account_flag(),
             Flag("--page", "page number, from 1", kind="int", default=1, min=1, metavar="N"),
             Flag("--page-size", "rows per page (max 100)", kind="int", default=20, min=1, max=100, metavar="N"),

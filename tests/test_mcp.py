@@ -1,5 +1,6 @@
 """Verify real MCP discovery/calls against the local gateway mock."""
 
+import datetime
 import os
 import sys
 from pathlib import Path
@@ -34,16 +35,21 @@ def test_discovery_and_annotations(env):
                 assert tools[name].annotations.read_only_hint is False
                 assert "yes=true" in tools[name].description
             assert tools["image_upload"].annotations.read_only_hint is False
-            for name in ("tiktok_publish", "tiktok_confirm", "tiktok_photo-publish"):
+            for name in ("tiktok_publish", "tiktok_confirm", "tiktok_photo-publish",
+                         "instagram_publish", "facebook_publish"):
                 assert tools[name].annotations.read_only_hint is False
                 assert "publicly" in tools[name].description and "Spends credits" not in tools[name].description
             assert tools["remake_create"].annotations.read_only_hint is False
             assert "Spends credits" in tools["remake_create"].description
-            for name in ("tiktok_cancel", "tiktok_seller-auth", "tiktok_photo-cancel"):
+            for name in ("tiktok_cancel", "tiktok_seller-auth", "tiktok_photo-cancel",
+                         "instagram_auth", "instagram_cancel", "facebook_auth", "facebook_cancel"):
                 assert tools[name].annotations.read_only_hint is False
-            for name in ("tiktok_photo-status", "tiktok_photo-records"):
+            for name in ("tiktok_photo-status", "tiktok_photo-records",
+                         "instagram_status", "instagram_records", "facebook_status", "facebook_records"):
                 assert tools[name].annotations.read_only_hint is True
             assert tools["tiktok_photo-status"].input_schema["required"] == ["record_id"]
+            assert tools["instagram_status"].input_schema["required"] == ["record_id"]
+            assert "10 minutes" in tools["facebook_publish"].description
             assert "instead of writing scripts yourself" in tools["script_create"].description
             assert tools["asset_list"].annotations.read_only_hint is True
             assert tools["asset_list"].input_schema["properties"]["page_size"]["maximum"] == 100
@@ -98,6 +104,38 @@ def test_invalid_arguments_do_not_call(env, name, arguments):
 
     anyio.run(check)
     assert env.requests == []
+
+
+def test_facebook_publish_dry_run_warns_about_long_schedule(env):
+    when = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=2)).isoformat()
+
+    async def check():
+        async with Client(create_server()) as client:
+            dry = await client.call_tool("facebook_publish", {
+                "account": "1001", "asset": "2001", "schedule": when,
+            })
+            assert not dry.is_error
+            preview = dry.structured_content["data"]["dry_run"]
+            assert "cannot be cancelled" in preview["warning"]
+            assert [r for r in env.requests if r[1] == "/facebook-publish/videos"] == []
+
+    anyio.run(check)
+
+
+def test_instagram_publish_wait_error_keeps_record_id(env):
+    env.responses["/instagram-publish/videos"] = ok({"id": 3001, "status": "INIT"})
+    env.responses["/instagram-publish/videos/result"] = (503, None)
+
+    async def check():
+        async with Client(create_server()) as client:
+            result = await client.call_tool("instagram_publish", {
+                "account": "1001", "asset": "2001", "yes": True, "wait": True,
+            })
+            assert result.is_error
+            help_text = " ".join(result.structured_content["help"])
+            assert "3001" in help_text and "clip instagram status 3001 --wait" in help_text
+
+    anyio.run(check)
 
 
 def test_upstream_error_is_tool_error(env):

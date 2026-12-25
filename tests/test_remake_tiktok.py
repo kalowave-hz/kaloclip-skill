@@ -291,6 +291,7 @@ def test_tiktok_photo_publish_single_product_dry_run_and_wait(capsys, env, tmp_p
         "productPriceAmount": "4.99",
         "productPriceCurrency": "USD",
     }
+    assert "requestId" not in payload
     assert len(calls(env, "GET", "/tiktok-publish/photos/result")) == 2
     assert calls(env, "GET", "/tiktok-publish/photos/result")[0][2] == {"id": "15208"}
 
@@ -300,7 +301,7 @@ def test_tiktok_photo_publish_one_product_per_image(capsys, env, tmp_path):
     slides = [
         {"productId": "p1", "title": "Scratch pad deal", "productTitle": "Cat scratch pad",
          "productPriceAmount": "4.99", "productPriceCurrency": "USD"},
-        {"productId": "p2", "title": "Dog bottle deal", "productTitle": "Dog water bottle"},
+        {"productId": "p2", "title": "Dog bottle deal"},
     ]
     # slide count mismatch rejected locally
     code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", a, "--image", b,
@@ -345,6 +346,16 @@ def test_tiktok_photo_publish_link_to_shop(capsys, env, tmp_path):
     assert payload["shopLanding"] == "CATEGORY" and payload["groupId"] == "grp-1"
     assert payload["shopInfoShopId"] == "shop-9"
 
+    env.responses["/tiktok-publish/photos"] = ok({"id": 15211, "status": "INIT"})
+    code, out = run(capsys, "tiktok", "photo-publish", "--account", "433", "--image", a,
+                    "--post-type", "LINK_TO_SHOP", "--shop-landing", "COLLECTION",
+                    "--group-id", "col-1", "--caption", "Collection spotlight", "--yes")
+    assert code == 0, out
+    raw = calls(env, "POST", "/tiktok-publish/photos")[-1][4]
+    payload_part = raw.split(b'name="payload"\r\nContent-Type: application/json\r\n\r\n', 1)[1].split(b"\r\n--", 1)[0]
+    payload = json.loads(payload_part.decode("utf-8"))
+    assert payload["shopLanding"] == "COLLECTION" and payload["groupId"] == "col-1"
+
 
 def test_tiktok_photo_publish_rejects_bad_images(capsys, env, tmp_path):
     gif = _img(tmp_path, "anim.gif", b"GIF89a")
@@ -359,10 +370,10 @@ def test_tiktok_photo_records_and_cancel(capsys, env):
                   "photoPostId": "7717552591999175949", "assetId": 852534}],
         "pageNo": 1, "pageSize": 20, "total": 1,
     })
-    code, out = run(capsys, "tiktok", "photo-records", "--asset", "852534")
+    code, out = run(capsys, "tiktok", "photo-records", "--account", "433")
     assert code == 0 and "7717552591999175949" in out
     assert calls(env, "GET", "/tiktok-publish/photos/page")[0][2] == {
-        "assetId": "852534", "pageNo": "1", "pageSize": "20",
+        "linkId": "433", "pageNo": "1", "pageSize": "20",
     }
 
     env.responses["/tiktok-publish/photos/result"] = ok({"id": 15208, "status": "CANCEL"})

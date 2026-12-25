@@ -176,7 +176,8 @@ def upload_video(cfg, opts, args):
     }))
     render.emit_help([
         f"Remake with it: `clip remake preview --video-asset {asset} --model <MODEL>`, then `clip remake create`",
-        f"Publish it: `clip tiktok publish --asset {asset} ...`",
+        f"Publish it: `clip tiktok publish --asset {asset} ...`, "
+        f"`clip instagram publish --asset {asset} ...`, or `clip facebook publish --asset {asset} ...`",
     ])
     return 0
 

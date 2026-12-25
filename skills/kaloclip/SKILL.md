@@ -4,9 +4,10 @@ description: >
   Use to make AI product videos / TikTok Shop ads from a product link or images
   (script → finished video), or to watch / break down any TikTok or YouTube Shorts video into
   script, shots and voice-over instead of grabbing frames, remake a reference video for a product,
-  and publish a finished video or shoppable photos to the user's TikTok account with a product attached — 看视频内容、
+  and publish a finished video or shoppable photos to the user's TikTok account with a product attached,
+  or post a finished video as an Instagram or Facebook Reel — 看视频内容、
   带货视频、商品视频、UGC 广告、短视频脚本、AI 生成视频、仿写/拆解爆款、视频复刻、分镜、发布到
-  TikTok、挂车发布、图文发布. Takes TikTok Shop, Kalodata or Amazon product links. Runs Kaloclip via the bundled `clip` CLI (Python, zero install); jobs spend
+  TikTok、挂车发布、图文发布、Instagram、Facebook、Reels. Takes TikTok Shop, Kalodata or Amazon product links. Runs Kaloclip via the bundled `clip` CLI (Python, zero install); jobs spend
   Kalo Credits. Use even if the user never says "kaloclip".
 ---
 
@@ -46,7 +47,7 @@ and don't retry. Walk the user through these steps and wait:
 
    | call | credits |
    |---|---|
-   | `options`, `credit`, `product resolve`, `image upload/import`, `asset upload-video`, `video preview`, `remake options/preview`, `character …`, `voice list`, `tiktok …`, any `get` / `job` | free |
+   | `options`, `credit`, `product resolve`, `image upload/import`, `asset upload-video`, `video preview`, `remake options/preview`, `character …`, `voice list`, `tiktok …`, `instagram …`, `facebook …`, any `get` / `job` | free |
    | `script create` | 2 |
    | `video create` | the `credits` of the chosen `clip options` row (prices change — never quote one from memory) |
    | `remake create` | reference seconds × model — `clip remake preview` gives the exact number |
@@ -98,6 +99,18 @@ and don't retry. Walk the user through these steps and wait:
 | `clip tiktok photo-status <record_id>` | shoppable photo publish state and `photo_post_id`; `--wait` |
 | `clip tiktok photo-records` | shoppable photo publish history, paged |
 | `clip tiktok photo-cancel <record_id>` | cancel a scheduled shoppable photo publish |
+| `clip instagram auth` | URL for the user to link an Instagram professional account |
+| `clip instagram accounts` | linked Instagram accounts; `link_id` is `--account` |
+| `clip instagram publish` | `[public]` post a video asset as an Instagram Reel; dry run unless `--yes` |
+| `clip instagram status <record_id>` | Instagram publish state and `permalink`; `--wait` |
+| `clip instagram records` | Instagram publish history; `--asset --status --mode --account` |
+| `clip instagram cancel <record_id>` | cancel a scheduled Instagram publish |
+| `clip facebook auth` | URL for the user to link a Facebook Page |
+| `clip facebook accounts` | linked Facebook Pages; `link_id` is `--account` |
+| `clip facebook publish` | `[public]` post a video asset as a Facebook Reel; dry run unless `--yes` |
+| `clip facebook status <record_id>` | Facebook publish state and `permalink`; `--wait` |
+| `clip facebook records` | Facebook publish history; `--asset --status --mode --account` |
+| `clip facebook cancel <record_id>` | cancel a short Facebook schedule still in `PENDING_PUBLISH` |
 | `clip config` | show/set key (shared with kalo) and endpoint (`--base-url staging`) |
 | `clip update` | check for a newer clip / skill version and what changed; `--skip` mutes that version (sync, free) |
 
@@ -238,8 +251,8 @@ is not a blank cheque for details you picked yourself.
    `--yes --wait` after the user agrees.
    - `--post-type SINGLE_PRODUCT` (default): `--product-id --product-title --title [--price --currency]`.
    - `--post-type ONE_PRODUCT_PER_IMAGE`: `--slides <JSON>` or `--slides-file <path>` (one slide object per `--image`).
-   - `--post-type LINK_TO_SHOP`: `--shop-landing HOME|CATEGORY [--shop-id <id>] [--group-id <id>] [--title <text>]`
-     (`--group-id` required for `CATEGORY`).
+   - `--post-type LINK_TO_SHOP`: `--shop-landing HOME|CATEGORY|COLLECTION [--shop-id <id>] [--group-id <id>] [--title <text>]`
+     (`--group-id` required for `CATEGORY` and `COLLECTION`).
    - Poll with `clip tiktok photo-status <record_id> --wait` (`photo_post_id` when `SUCCESS`), list with
      `clip tiktok photo-records`, cancel a scheduled post with `clip tiktok photo-cancel <record_id>`.
 
@@ -247,6 +260,38 @@ One video asset has at most one publish in flight: `PUBLISH_DUPLICATE` or a time
 look it up with `clip tiktok records --asset <id>` and keep polling that record — never post again.
 For a timed-out photo publish, check `clip tiktok photo-records` before posting again.
 `clip tiktok records` also shows orders and GMV of earlier video posts.
+
+## Publishing to Instagram or Facebook
+
+`clip instagram …` and `clip facebook …` post an existing video asset as a Reel. There is no
+product, music, or pre-check. They are free but public: `publish` only prints a dry run until
+rerun with `--yes`, and you rerun only after the user has seen and agreed to that exact post
+(account, video, caption, time).
+
+1. `clip instagram accounts` / `clip facebook accounts` — Instagram needs `type` BUSINESS or
+   CREATOR and `can_publish` true; Facebook needs `type` PAGE and `can_publish` true. `can_publish`
+   is inferred from type and expiry; publish still fails if the account cannot post. None, or
+   `expired`: `clip instagram auth` / `clip facebook auth`, give the URL to the user, wait, then
+   check accounts again. The account row's `id` is shown as `link_id` and passed as `--account`.
+2. `--asset <id>` — same video assets as TikTok publish. Instagram accepts up to 300MB; Facebook
+   Reels must be MP4, 3–90s, and ≤300MB.
+3. `clip instagram publish --account <link_id> --asset <id> [--caption <caption>]` (same flags on
+   `facebook publish`) → dry run → after the user agrees, the same with `--yes --wait`.
+   - `--caption` is optional: ≤2200 characters, ≤30 hashtags, ≤20 mentions.
+   - Posts are tagged AI-generated by default; `--no-ai-label` only for the user's own footage.
+     AI assets are always tagged.
+   - `--schedule 2026-12-01T20:00+08:00` posts later (≤30 days). Instagram keeps a future schedule
+     in `PENDING_PUBLISH`; `clip instagram cancel <record_id>` undoes it before it goes out.
+   - Facebook: a schedule within 10 minutes stays `PENDING_PUBLISH` and can be cancelled. A longer
+     schedule is uploaded immediately and becomes `SUCCESS`; `clip facebook cancel` cannot undo it.
+4. `clip instagram status <record_id> --wait` / `clip facebook status <record_id> --wait` until
+   `SUCCESS` (hand `permalink` to the user), `FAIL` (tell them `fail_reason`), or `PENDING_PUBLISH`
+   for a schedule that has not started. `--wait` does not keep polling until a future post goes
+   live. A missing permalink does not mean the post failed.
+
+One video asset has at most one publish in flight: `PUBLISH_DUPLICATE` or a timed-out publish means
+look it up with `clip instagram records --asset <id>` or `clip facebook records --asset <id>` and
+keep polling that record — never post again.
 
 ## Spending credits
 
@@ -277,7 +322,8 @@ Otherwise mention credits only when the user asks. Never loop submits.
 - `VOICE_CLONE_IN_PROGRESS`: the same clone is still running — wait, check `clip voice list`, rerun
   the identical command.
 - `RATE_LIMIT_EXCEEDED`: per-user limits (uploads/imports 10/min, product resolve 10/min, preview
-  20/min, videos and remakes 5/min, TikTok publishes 300/hour) — wait at least 60 seconds.
+  20/min, videos and remakes 5/min, TikTok publishes 300/hour, Instagram / Facebook publishes
+  60/min) — wait at least 60 seconds.
 - **A job `failed`**: the output shows `error_code` and a `help:` line saying what to change
   (e.g. replace a flagged image, shorten the script). Tell the user, fix that input, and submit a
   new job with a new key only after they agree. The failed job's credits are refunded.

@@ -23,9 +23,11 @@ TOOLS = {
 PRESENTATION_FLAGS = {"json"}
 # Free, but they change the account: new image assets, a new character, a character's voice.
 _CREATES_ASSETS = {"image upload", "image import", "asset upload-video", "character create", "character voice",
-                   "tiktok auth", "tiktok seller-auth", "tiktok cancel", "tiktok photo-cancel"}
-# Free, but they post publicly on the user's TikTok account.
-_PUBLISHES = {"tiktok publish", "tiktok confirm", "tiktok photo-publish"}
+                   "tiktok auth", "tiktok seller-auth", "tiktok cancel", "tiktok photo-cancel",
+                   "instagram auth", "instagram cancel", "facebook auth", "facebook cancel"}
+# Free, but they post publicly on the user's linked account.
+_PUBLISHES = {"tiktok publish", "tiktok confirm", "tiktok photo-publish",
+              "instagram publish", "facebook publish"}
 
 _WRITE_NOTE = (
     " Spends credits. Without yes=true nothing is sent: the result is a dry_run with the exact request, "
@@ -36,7 +38,7 @@ _WRITE_NOTE = (
 )
 
 _PUBLISH_NOTE = (
-    " Posts publicly on the user's TikTok account (free). Without yes=true nothing is sent: the result is a "
+    " Posts publicly on the user's linked account (free). Without yes=true nothing is sent: the result is a "
     "dry_run with the exact request. Call again with yes=true only after the user has seen and agreed to it."
 )
 
@@ -146,8 +148,10 @@ def create_server():
                      "run rule). tiktok_publish posts a video asset and tiktok_photo-publish posts 1-35 shoppable "
                      "photos publicly to the user's linked TikTok account (tiktok_auth / tiktok_seller-auth → "
                      "tiktok_accounts → tiktok_products → tiktok_publish / tiktok_photo-publish → tiktok_status / "
-                     "tiktok_photo-status): both are free, but call with yes=true only after the user agreed to "
-                     "the exact post. "
+                     "tiktok_photo-status). instagram_publish and facebook_publish post a video asset as a Reel "
+                     "to a linked Instagram professional account or Facebook Page "
+                     "(instagram_auth / facebook_auth → accounts → publish → status). All of these are free, "
+                     "but call with yes=true only after the user agreed to the exact post. "
                      "Jobs are async: "
                      "poll them, never resubmit one that is queued/processing. Credentials come from the "
                      "local environment/configuration. Results contain raw upstream JSON data.",
