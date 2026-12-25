@@ -94,3 +94,7 @@ uv run --extra mcp --with pytest pytest -q     # includes MCP protocol and subpr
 ## License
 
 MIT
+
+## KaloPilot skill releases
+
+For managed KaloPilot installations, publish a stable GitHub Release tagged `vX.Y.Z` using the [release notes template](.github/skill-release.md). Summarize user-visible changes under `## What's New` in 1–2,000 characters. Keep developer and standalone upgrade instructions under separate level-two headings. Commits, drafts and prereleases do not prompt managed users. Publish corrections under a new version.
