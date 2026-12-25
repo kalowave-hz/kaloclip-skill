@@ -61,6 +61,8 @@ Output is token-efficient TOON; add `--json` for raw JSON. Exit codes: `0` succe
 | `clip tiktok auth` / `seller-auth` / `accounts` / `products` / `music` | Link a TikTok creator or seller account; pick a product and music |
 | `clip tiktok publish` / `status` / `records` / `confirm` / `cancel` | Post a video asset to TikTok with a product attached (free; dry run unless `--yes`) |
 | `clip tiktok photo-publish` / `photo-status` / `photo-records` / `photo-cancel` | Post 1–35 shoppable photos to TikTok with a product or shop link (free; dry run unless `--yes`) |
+| `clip instagram auth` / `accounts` / `publish` / `status` / `records` / `cancel` | Link an Instagram professional account and post a video asset as a Reel (free; dry run unless `--yes`) |
+| `clip facebook auth` / `accounts` / `publish` / `status` / `records` / `cancel` | Link a Facebook Page and post a video asset as a Reel (free; dry run unless `--yes`) |
 | `clip config [set]` | Show or save the key (shared with `kalo`) and endpoint |
 | `clip update` | Check for a newer clip / skill version and what changed; `--skip` mutes that version (sync, free) |
 

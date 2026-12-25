@@ -143,11 +143,12 @@ _CONFLICT_HINTS = {
 
 _PUBLISH_HINTS = {
     "PUBLISH_DUPLICATE": "This video asset already has a publish in progress — find it with "
-    "`clip tiktok records --asset <asset_id>` and poll that record; don't publish again",
+    "`clip tiktok records --asset`, `clip instagram records --asset`, or `clip facebook records --asset` "
+    "and poll that record; don't publish again",
     "PUBLISH_CONFIRM_NOT_ALLOWED": "The record is not waiting for confirmation (any more) — check it with "
     "`clip tiktok status <record_id>`",
-    "PUBLISH_CANCEL_NOT_ALLOWED": "Only a scheduled publish that has not started can be cancelled — check it with "
-    "`clip tiktok status <record_id>`",
+    "PUBLISH_CANCEL_NOT_ALLOWED": "Only a scheduled publish that has not started can be cancelled — check the "
+    "record status first",
 }
 
 
@@ -207,14 +208,14 @@ def _translate(status: int, body: dict) -> ClipError:
     if code == "RATE_LIMIT_EXCEEDED":
         return ClipError(text, kind="rate_limit", help_lines=[
             "Per-user rate limit (uploads/imports 10/min, product resolve 10/min, preview 20/min, videos and "
-            "remakes 5/min, TikTok publishes 300/hour) — "
+            "remakes 5/min, TikTok publishes 300/hour, Instagram / Facebook publishes 60/min) — "
             "wait at least 60 seconds before the next call",
         ])
     if code in _CONFLICT_HINTS:
         return ClipError(text, kind="parameter", help_lines=[_CONFLICT_HINTS[code]])
     if code == "RESOURCE_NOT_FOUND":
         return ClipError(text, kind="parameter", help_lines=[
-            "Check the id: jobs, assets, TikTok accounts and publish records are only visible to the account "
+            "Check the id: jobs, assets, linked accounts and publish records are only visible to the account "
             "that owns them, and script analysis results expire 30 days after creation — don't keep polling",
         ])
     if code == "UPSTREAM_UNAVAILABLE" or status >= 500:

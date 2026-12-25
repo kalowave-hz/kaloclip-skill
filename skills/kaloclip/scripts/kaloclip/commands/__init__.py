@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from ..core import Command
-from . import assets, characters, creation, meta, remake, tiktok
+from . import assets, characters, creation, meta, remake, reels, tiktok
 
 COMMANDS: list[Command] = []
-for _mod in (assets, characters, creation, remake, tiktok, meta):
+for _mod in (assets, characters, creation, remake, tiktok, reels, meta):
     COMMANDS.extend(_mod.COMMANDS)
 
 # noun -> default subcommand when invoked bare
-DEFAULT_SUB = {"config": "show", "asset": "list", "character": "list", "voice": "list", "tiktok": "accounts"}
+DEFAULT_SUB = {"config": "show", "asset": "list", "character": "list", "voice": "list",
+               "tiktok": "accounts", "instagram": "accounts", "facebook": "accounts"}
 
 ALIASES = {
     "assets": "asset",
