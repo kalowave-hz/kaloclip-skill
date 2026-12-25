@@ -58,6 +58,32 @@ def _record_id(value: str) -> int:
     return common.asset_id(value, "record_id")
 
 
+def _schedule(value: str | None) -> int | None:
+    if value is None:
+        return None
+    if not value.strip():
+        raise UsageError("--schedule must not be empty",
+                         ["omit --schedule to post now, or pass an ISO time like 2026-12-01T20:00+08:00"])
+    return _publish_time(value)
+
+
+def _future_ms(value) -> bool:
+    try:
+        return int(value) > int(time.time() * 1000)
+    except (TypeError, ValueError):
+        return False
+
+
+def _fb_long_schedule(platform: str, when: int | None) -> bool:
+    return platform == "facebook" and bool(when) and when > int(time.time() * 1000) + FB_SHORT_SCHEDULE_MS
+
+
+FB_LONG_SCHEDULE_WARNING = (
+    "A Facebook schedule more than 10 minutes ahead cannot be cancelled with "
+    "`clip facebook cancel` after it is accepted"
+)
+
+
 def _caption(value: str | None) -> str | None:
     if value is None:
         return None
@@ -151,12 +177,14 @@ def _record_row(platform: str, r: dict) -> dict:
 def _record_hints(platform: str, r: dict) -> list[str]:
     rid, status = r.get("id"), r.get("status")
     if status == "SUCCESS":
-        hints = ["Posted — give permalink to the user"] if r.get("permalink") else [
-            "Posted — permalink is not available yet; video_id identifies the post",
-        ]
-        if platform == "facebook" and r.get("publishMode") == "SCHEDULE":
-            hints.append("A Facebook schedule more than 10 minutes ahead is accepted by the Page immediately; "
-                         "SUCCESS means the platform has the Reel, which may still go live at publish_time")
+        if (platform == "facebook" and r.get("publishMode") == "SCHEDULE"
+                and _future_ms(r.get("publishTime"))):
+            hints = [f"Scheduled for {common.ms_iso(r.get('publishTime'))} — the Page accepted the Reel; "
+                     "it may still go live at that time"]
+        else:
+            hints = ["Posted — give permalink to the user"] if r.get("permalink") else [
+                "Posted — permalink is not available yet; video_id identifies the post",
+            ]
         if platform == "facebook" and r.get("deletedOnPlatform"):
             hints.append("This Reel was deleted on the Facebook Page")
         return hints
@@ -250,7 +278,7 @@ def publish(platform: str):
         spec = _spec(platform)
         common.need(opts, "--account", "--asset")
         caption = _caption(opts.get("caption"))
-        when = _publish_time(opts.get("schedule"))
+        when = _schedule(opts.get("schedule"))
         body = {
             "linkId": _link(opts),
             "assetId": common.asset_id(opts["asset"], "--asset"),
@@ -261,17 +289,17 @@ def publish(platform: str):
         api.require_auth(cfg)
         if not opts.get("yes"):
             preview = {"method": "POST", "path": f"{spec['base']}/videos", "credits": 0, "body": body}
-            if opts.get("json"):
-                render.emit_json({"dry_run": preview})
-                return 0
-            render.emit_detail("dry_run", preview)
             help_lines = [
                 f"Nothing was sent. This posts publicly on the user's {spec['label']} account — rerun with --yes only "
                 "after the user has seen and agreed to this account, video, caption and time",
             ]
-            if platform == "facebook" and when and when > int(time.time() * 1000) + FB_SHORT_SCHEDULE_MS:
-                help_lines.append("A Facebook schedule more than 10 minutes ahead cannot be cancelled with "
-                                  "`clip facebook cancel` after it is accepted")
+            if _fb_long_schedule(platform, when):
+                preview["warning"] = FB_LONG_SCHEDULE_WARNING
+                help_lines.append(FB_LONG_SCHEDULE_WARNING)
+            if opts.get("json"):
+                render.emit_json({"dry_run": preview})
+                return 0
+            render.emit_detail("dry_run", preview)
             render.emit_help(help_lines)
             return 0
         try:
@@ -283,8 +311,17 @@ def publish(platform: str):
             raise
         rid = data.get("id")
         if opts.get("wait") and rid is not None:
-            return _emit_record(platform, _wait_record(platform, cfg, rid, int(opts.get("timeout") or common.WAIT_DEFAULT)),
-                                opts)
+            try:
+                return _emit_record(
+                    platform, _wait_record(platform, cfg, rid, int(opts.get("timeout") or common.WAIT_DEFAULT)),
+                    opts)
+            except ClipError as e:
+                e.help_lines = [
+                    f"The publish was accepted as record {rid} — poll it with "
+                    f"`clip {platform} status {rid} --wait`; don't publish the asset again",
+                    *e.help_lines,
+                ]
+                raise
         if opts.get("json"):
             render.emit_json(data)
             return 0
@@ -333,7 +370,9 @@ def _commands(platform: str) -> list[Command]:
         ),
         Command(
             path=f"{platform} publish",
-            summary=f"Post a video asset as a {label} Reel (free; public — dry run unless --yes)",
+            summary=(f"Post a video asset as a {label} Reel (free; public — dry run unless --yes)"
+                     + ("; a schedule more than 10 minutes ahead cannot be cancelled after it is accepted"
+                        if platform == "facebook" else "")),
             handler=publish(platform),
             flags=[
                 _account_flag(platform),

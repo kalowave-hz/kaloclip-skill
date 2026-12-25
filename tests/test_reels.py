@@ -142,6 +142,47 @@ def test_facebook_schedule_dry_run_warns_about_long_cancel(capsys, env):
     assert code == 0 and "cannot be cancelled" in out and env.requests == []
 
 
+def test_publish_rejects_empty_schedule(capsys, env):
+    for platform in ("instagram", "facebook"):
+        code, out = run(capsys, platform, "publish", "--account", "1001", "--asset", "2001",
+                        "--schedule", "", "--yes")
+        assert code == 2 and "must not be empty" in out
+        code, out = run(capsys, platform, "publish", "--account", "1001", "--asset", "2001",
+                        "--schedule", "   ", "--yes")
+        assert code == 2 and "must not be empty" in out
+    assert env.requests == []
+
+
+def test_instagram_wait_keeps_record_id_when_polling_fails(capsys, env):
+    env.responses["/instagram-publish/videos"] = ok({"id": 3001, "status": "INIT"})
+    env.responses["/instagram-publish/videos/result"] = (503, None)
+    code, out = run(capsys, *PUBLISH, "--yes", "--wait")
+    assert code == 1
+    assert "3001" in out and "clip instagram status 3001 --wait" in out
+    assert "don't publish the asset again" in out
+    assert len(calls(env, "POST", "/instagram-publish/videos")) == 1
+
+
+def test_facebook_json_dry_run_includes_long_schedule_warning(capsys, env):
+    later = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=2)).isoformat()
+    code, out = run(capsys, "facebook", "publish", "--account", "1001", "--asset", "2001",
+                    "--schedule", later, "--json")
+    assert code == 0 and env.requests == []
+    preview = json.loads(out)["dry_run"]
+    assert preview["body"]["publishMode"] == "SCHEDULE"
+    assert "cannot be cancelled" in preview["warning"]
+
+
+def test_facebook_scheduled_success_is_not_reported_as_posted(capsys, env):
+    future = int((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=2)).timestamp() * 1000)
+    env.responses["/facebook-publish/videos/result"] = ok({
+        "id": 3001, "status": "SUCCESS", "publishMode": "SCHEDULE", "publishTime": future,
+        "permalink": "https://www.facebook.com/reel/abc/",
+    })
+    code, out = run(capsys, "facebook", "status", "3001")
+    assert code == 0 and "Scheduled for" in out and "Posted" not in out
+
+
 def test_facebook_cancel_error_mentions_long_schedule(capsys, env):
     env.responses["/facebook-publish/videos/cancel"] = fail(
         "PUBLISH_CANCEL_NOT_ALLOWED", "Only PENDING_PUBLISH records can be cancelled")
